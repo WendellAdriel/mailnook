@@ -17,12 +17,16 @@ func CheckPorts(ctx context.Context, cfg config.Config) error {
 	var busy []error
 	var lc net.ListenConfig
 	check := func(port int, use, fix string) {
-		listener, err := lc.Listen(ctx, "tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(port)))
-		if err != nil {
+		addr := net.JoinHostPort(cfg.Host, strconv.Itoa(port))
+		listener, err := lc.Listen(ctx, "tcp", addr)
+		switch {
+		case errors.Is(err, errAddrInUse):
 			busy = append(busy, fmt.Errorf("port %d for %s is already in use: stop the program using it, or %s", port, use, fix))
-			return
+		case err != nil:
+			busy = append(busy, fmt.Errorf("can't listen on %s for %s: %w", addr, use, err))
+		default:
+			_ = listener.Close()
 		}
-		_ = listener.Close()
 	}
 
 	where := "with --smtp-port"

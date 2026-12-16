@@ -79,6 +79,34 @@ func TestFlagsOverrideTheFileButInboxesFlagsAreRefusedWhenItListsInboxes(t *test
 	}
 }
 
+func TestAUserFileWithoutInboxesStillTakesTheInboxesFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, "mailnook"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "mailnook", "mailnook.yaml"), []byte("host: 0.0.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var got cli.Settings
+	var out bytes.Buffer
+	code := cli.Run(t.Context(), []string{"--inboxes", "2", "--storage", "~/mail"}, &out, &out, func(_ context.Context, s cli.Settings) error {
+		got = s
+		return nil
+	})
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if got.Config.Host != "0.0.0.0" || len(got.Config.Inboxes) != 2 {
+		t.Errorf("config = %+v, want the file's host and two inboxes", got.Config)
+	}
+	if home, _ := os.UserHomeDir(); got.Config.Storage.Path != filepath.Join(home, "mail") {
+		t.Errorf("storage = %q, want ~/mail expanded", got.Config.Storage.Path)
+	}
+}
+
 func TestInitWritesTheTemplateOnce(t *testing.T) {
 	t.Chdir(t.TempDir())
 	_, out, code := run(t, "init")
@@ -98,10 +126,20 @@ func TestInitWritesTheTemplateOnce(t *testing.T) {
 
 func TestBadUsageExitsWithTwo(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"--inboxes=0"}, {"--nope"}, {"serve"}, {"--web-port=70000"}} {
+	for _, args := range [][]string{{"--inboxes=0"}, {"--nope"}, {"serve"}, {"--web-port=70000"}, {"--web-port=0"}} {
 		_, out, code := run(t, args...)
 		if code != 2 || out == "" {
 			t.Errorf("%v: exit %d, output %q; want exit 2 with a message", args, code, out)
+		}
+	}
+}
+
+func TestSMTPPortFlagProblemsNameTheFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"--smtp-port=0"}, {"--inboxes=3", "--smtp-port=65534"}} {
+		_, out, code := run(t, args...)
+		if code != 2 || !strings.Contains(out, "--smtp-port") {
+			t.Errorf("%v: exit %d, output %q; want exit 2 naming --smtp-port", args, code, out)
 		}
 	}
 }
@@ -139,5 +177,16 @@ func TestCheckPortsNamesTheBusyPortItsInboxAndAFix(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q is missing %q", err, want)
 		}
+	}
+}
+
+func TestCheckPortsReportsOtherListenErrorsAsTheyAre(t *testing.T) {
+	cfg := config.Default()
+	cfg.Host = "999.1.1.1"
+	cfg.Inboxes = config.Numbered(1, 2525)
+
+	err := cli.CheckPorts(t.Context(), cfg)
+	if err == nil || strings.Contains(err.Error(), "in use") || !strings.Contains(err.Error(), "999.1.1.1") {
+		t.Errorf("CheckPorts on a bad host = %v, want an error naming the host and not claiming the port is in use", err)
 	}
 }

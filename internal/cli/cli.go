@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/version"
@@ -177,6 +176,9 @@ func parse(args []string) (flags, error) {
 	if f.inboxes < 1 || f.inboxes > 100 {
 		return f, usagef("--inboxes must be 1 to 100")
 	}
+	if last := f.smtpPort + f.inboxes - 1; f.smtpPort < 1 || last > 65535 {
+		return f, usagef("--smtp-port %d leaves no room for %d inboxes: use 1 to %d", f.smtpPort, f.inboxes, 65536-f.inboxes)
+	}
 	if f.maxMessages < 1 {
 		return f, usagef("--max-messages must be 1 or more")
 	}
@@ -216,9 +218,11 @@ func (f flags) settings() (Settings, error) {
 		cfg.Web.Port = f.webPort
 	}
 	if f.set["storage"] {
-		if cfg.Storage.Path, err = filepath.Abs(f.storage); err != nil {
+		wd, err := os.Getwd()
+		if err != nil {
 			return Settings{}, fmt.Errorf("resolving --storage %s: %w", f.storage, err)
 		}
+		cfg.Storage.Path = config.ResolvePath(f.storage, wd)
 	}
 	if f.set["max-messages"] {
 		cfg.Storage.MaxMessages = f.maxMessages
