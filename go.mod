@@ -2,7 +2,11 @@ module github.com/WendellAdriel/mailnook
 
 go 1.27.5
 
-require go.laravel.com v0.4.0
+require (
+	github.com/google/go-cmp v0.7.0
+	go.laravel.com v0.4.0
+	go.yaml.in/yaml/v4 v4.0.0
+)
 
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect

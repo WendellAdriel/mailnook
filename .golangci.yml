@@ -16,6 +16,11 @@ linters:
     - bodyclose
     - noctx
     - nilerr
+  settings:
+    gosec:
+      excludes:
+        # Mailnook reads the config file and storage folder the user names.
+        - G304
 
 formatters:
   enable:

@@ -1,0 +1,32 @@
+# Mailnook settings for this project. Commit this file so the whole team runs
+# the same inboxes. Flags such as --web-port override what is set here.
+# Docs: https://mailnook.wendelladriel.com/config
+
+# The address every listener binds to. Keep 127.0.0.1 so only this machine
+# can reach Mailnook; use 0.0.0.0 when your app runs in Docker.
+host: 127.0.0.1
+
+# The web inbox and JSON API.
+web:
+  port: 9025
+
+storage:
+  # A folder to keep mail across restarts. Leave it out to keep mail in memory.
+  # A relative path starts from this file's folder.
+  # path: ~/.local/share/mailnook/my-app
+  # The most messages each inbox keeps; the oldest go first.
+  max_messages: 500
+
+# One inbox per SMTP port. Point each app or test suite at its own port.
+inboxes:
+  - name: App
+    port: 2525
+  # - name: Admin
+  #   port: 2526
+  #   # Without auth, any login or none is accepted.
+  #   auth:
+  #     username: admin
+  #     password: secret
+  # - name: Tests
+  #   port: 2527
+  #   max_messages: 50
