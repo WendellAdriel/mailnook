@@ -28,11 +28,10 @@ func run(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
 
 	app, err := webapp.New(webapp.Options{Host: "127.0.0.1", Port: 9025, DB: conn})
 	if err != nil {
-		return err
+		return errors.Join(err, conn.Close())
 	}
 	defer func() { err = errors.Join(err, app.Close()) }()
 

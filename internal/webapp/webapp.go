@@ -24,7 +24,7 @@ type Options struct {
 	// the URL the application trusts as its own.
 	Host string
 	Port int
-	// DB is the open message store.
+	// DB is the open message store. Closing the application closes it.
 	DB *db.DB
 	// Logger receives the framework's logs. Nil discards them, so nothing
 	// writes over the terminal UI.
