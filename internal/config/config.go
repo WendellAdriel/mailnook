@@ -78,23 +78,22 @@ func Numbered(count, first int) []Inbox {
 }
 
 // Check fills each inbox's message limit from the storage limit and reports
-// every problem with the settings at once.
+// every problem with the settings at once, including a missing inbox, which
+// a file may leave to the --inboxes flag.
 func (c *Config) Check() error {
 	c.fill()
+	ps := c.problems()
+	if len(c.Inboxes) == 0 {
+		ps.add("list at least one inbox", "inboxes")
+	}
 
-	return c.problems().err(func(p problem) string { return p.key + ": " + p.message })
+	return ps.err(func(p problem) string { return p.String() })
 }
 
 func (c *Config) fill() {
 	c.Host = strings.TrimSpace(c.Host)
 	if c.Host == "" {
 		c.Host = DefaultHost
-	}
-	if c.Web.Port == 0 {
-		c.Web.Port = DefaultWebPort
-	}
-	if c.Storage.MaxMessages == 0 {
-		c.Storage.MaxMessages = DefaultMaxMessages
 	}
 	for i := range c.Inboxes {
 		if c.Inboxes[i].MaxMessages == 0 {
@@ -108,6 +107,18 @@ type problem struct {
 	path    []any
 	key     string
 	message string
+	// line is where the YAML library found the problem, or zero to look the
+	// key up by path.
+	line int
+}
+
+// String returns "key: message", or the message alone for the whole file.
+func (p problem) String() string {
+	if p.key == "" {
+		return p.message
+	}
+
+	return p.key + ": " + p.message
 }
 
 type problems []problem
@@ -152,11 +163,8 @@ func (e *Error) Error() string {
 func (c *Config) problems() problems {
 	var ps problems
 	checkPort(&ps, c.Web.Port, "web", "port")
-	if c.Storage.MaxMessages < 0 {
+	if c.Storage.MaxMessages < 1 {
 		ps.add("must be 1 or more", "storage", "max_messages")
-	}
-	if len(c.Inboxes) == 0 {
-		ps.add("list at least one inbox", "inboxes")
 	}
 
 	names := map[string]string{}

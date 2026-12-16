@@ -55,7 +55,8 @@ func userFile() string {
 
 // Load reads and checks the file at path. Every problem names the file, the
 // line, and the key, such as "mailnook.yaml:7: inboxes[1].port: 2525 is
-// already the SMTP port of inbox Shop". A relative storage path resolves
+// already the SMTP port of inbox Shop". Keys the file leaves out keep their
+// defaults, and a file may list no inboxes. A relative storage path resolves
 // against the file's folder, and a leading ~/ against the home folder.
 func Load(path string) (Config, error) {
 	source, err := os.ReadFile(path)
@@ -64,26 +65,42 @@ func Load(path string) (Config, error) {
 	}
 
 	var root yaml.Node
-	if err := yaml.Load(source, &root); err != nil {
+	if err := yaml.Unmarshal(source, &root); err != nil {
+		if syntax, ok := errors.AsType[*yaml.LoadError](err); ok {
+			return Config{}, fmt.Errorf("%s:%d: %s", path, syntax.Mark.Line, syntax.Message)
+		}
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
-	cfg := Config{}
+
+	cfg := Default()
+	var ps problems
 	if root.Kind != 0 {
 		if err := root.Load(&cfg, yaml.WithKnownFields()); err != nil {
-			return Config{}, decodeError(path, &root, err)
+			decoded, ok := errors.AsType[*yaml.LoadErrors](err)
+			if !ok {
+				return Config{}, fmt.Errorf("%s: %w", path, err)
+			}
+			ps = decodeProblems(&root, decoded)
 		}
 	}
 	cfg.File = path
-	cfg.Storage.Path = resolve(cfg.Storage.Path, filepath.Dir(path))
-
+	cfg.Storage.Path = ResolvePath(cfg.Storage.Path, filepath.Dir(path))
 	cfg.fill()
+	ps = append(ps, cfg.problems()...)
 
-	return cfg, cfg.problems().err(func(p problem) string {
-		return fmt.Sprintf("%s:%d: %s: %s", path, line(&root, p.path), p.key, p.message)
+	return cfg, ps.err(func(p problem) string {
+		at := p.line
+		if at == 0 {
+			at = line(&root, p.path)
+		}
+
+		return fmt.Sprintf("%s:%d: %s", path, at, p)
 	})
 }
 
-func resolve(path, dir string) string {
+// ResolvePath expands a leading ~/ to the home folder and makes a relative
+// path start from dir. An empty path stays empty.
+func ResolvePath(path, dir string) string {
 	switch {
 	case path == "":
 		return ""
@@ -100,35 +117,44 @@ func resolve(path, dir string) string {
 
 var (
 	unknownField = regexp.MustCompile(`^field (\S+) not found`)
-	wrongType    = regexp.MustCompile("^cannot construct !!\\w+ `(.*)` into (\\w+)")
+	wrongType    = regexp.MustCompile("^cannot construct !!\\w+(?: `(.*)`)? into (\\S+)")
 )
 
-// decodeError rewrites the YAML library's decode errors into Mailnook's
-// file:line: key: message form.
-func decodeError(path string, root *yaml.Node, err error) error {
-	var loadErrors *yaml.LoadErrors
-	if !errors.As(err, &loadErrors) {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-
+// decodeProblems rewrites the YAML library's decode errors in Mailnook's
+// words, keeping the line the library found each one on.
+func decodeProblems(root *yaml.Node, decoded *yaml.LoadErrors) problems {
 	var ps problems
-	for _, e := range loadErrors.Errors {
-		keys := locate(root, e.Mark.Line, e.Mark.Column)
+	for _, e := range decoded.Errors {
 		message := e.Message
 		switch m := wrongType.FindStringSubmatch(message); {
 		case unknownField.MatchString(message):
 			message = "unknown key"
-		case m != nil && strings.HasPrefix(m[2], "int"):
-			message = fmt.Sprintf("%q isn't a number", m[1])
+		case m != nil && m[1] != "":
+			message = fmt.Sprintf("%q isn't %s", m[1], kind(m[2]))
 		case m != nil:
-			message = fmt.Sprintf("%q isn't a %s", m[1], m[2])
+			message = "must be " + kind(m[2])
 		}
-		ps.add(message, keys...)
+		ps.add(message, locate(root, e.Mark.Line, e.Mark.Column)...)
+		ps[len(ps)-1].line = e.Mark.Line
 	}
 
-	return ps.err(func(p problem) string {
-		return fmt.Sprintf("%s:%d: %s: %s", path, line(root, p.path), p.key, p.message)
-	})
+	return ps
+}
+
+// kind names a Go type the way the file's reader thinks of it.
+func kind(goType string) string {
+	switch {
+	case strings.HasPrefix(goType, "[]"):
+		return "a list"
+	case strings.HasPrefix(goType, "int"), strings.HasPrefix(goType, "uint"):
+		return "a number"
+	case goType == "bool":
+		return "true or false"
+	case goType == "string":
+		return "text"
+	}
+
+	return "a group of settings"
 }
 
 // line returns the line of the key at path, or of the deepest part of path
