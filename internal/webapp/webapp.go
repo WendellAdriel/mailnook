@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"strconv"
 
 	laravel "go.laravel.com"
@@ -47,8 +48,23 @@ func New(options Options) (*laravel.App, error) {
 		"APP_KEY": crypt.GenerateKey(crypt.AES256CBC),
 	})
 
+	cfg := config.FromEnv(env)
+	// Laravel serves BasePath/public and mounts local disks under /storage.
+	// An empty folder, removed once the app is built, and unmounted disks keep
+	// the current folder's files, such as a Laravel project's, private.
+	base, err := os.MkdirTemp("", "mailnook-")
+	if err != nil {
+		return nil, fmt.Errorf("webapp: creating the application folder: %w", err)
+	}
+	defer func() { _ = os.Remove(base) }()
+	cfg.App.BasePath = base
+	cfg.Filesystems = config.Filesystems{
+		Default: "local",
+		Disks:   map[string]config.Disk{"local": config.LocalDisk{Root: "storage"}},
+	}
+
 	app, err := laravel.New(laravel.Options{
-		Config: config.FromEnv(env),
+		Config: cfg,
 		Env:    env,
 		DB:     options.DB,
 		Logger: logger,

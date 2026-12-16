@@ -39,3 +39,36 @@ func TestAnEnvFileInTheCurrentFolderIsIgnored(t *testing.T) {
 		t.Errorf("GET / = %d, want 200: %s", res.Code, res.Body)
 	}
 }
+
+func TestFilesInTheCurrentFolderAreNeverServed(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"public/index.php":          "<?php echo 'secret';",
+		"storage/app/public/x.txt":  "upload",
+		"storage/app/private/y.txt": "private",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+
+	app, err := webapp.New(webapp.Options{Host: "127.0.0.1", Port: 9025})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+
+	for _, path := range []string{"/index.php", "/storage/x.txt", "/storage/private/local/y.txt"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:9025"+path, nil)
+		res := httptest.NewRecorder()
+		app.ServeHTTP(res, req)
+		if res.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, res.Code)
+		}
+	}
+}
