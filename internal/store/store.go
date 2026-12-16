@@ -12,16 +12,19 @@ import (
 	"go.laravel.com/db/sqlite"
 )
 
-// Open opens the database at path, creating its folder when needed, and runs
-// the embedded migrations. An empty path opens an in-memory database that
-// lives as long as the returned pool.
-func Open(ctx context.Context, path string) (*db.DB, error) {
+// FileName is the database file Mailnook keeps in the storage folder.
+const FileName = "mailnook.sqlite"
+
+// Open opens the database in folder, creating the folder when needed, and
+// runs the embedded migrations. An empty folder opens an in-memory database
+// that lives as long as the returned pool.
+func Open(ctx context.Context, folder string) (*db.DB, error) {
 	url := "sqlite::memory:"
-	if path != "" {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return nil, fmt.Errorf("store: creating the folder for %s: %w", path, err)
+	if folder != "" {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			return nil, fmt.Errorf("store: creating the storage folder %s: %w", folder, err)
 		}
-		url = "sqlite://" + filepath.ToSlash(path)
+		url = "sqlite://" + filepath.ToSlash(filepath.Join(folder, FileName))
 	}
 
 	conn, err := db.Open(db.Config{URL: url, Name: "mailnook"}, sqlite.Driver)

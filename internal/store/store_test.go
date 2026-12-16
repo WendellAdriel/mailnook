@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -10,7 +11,11 @@ import (
 )
 
 func TestDiskDatabaseKeepsRowsAcrossRestarts(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "nested", "mailnook.sqlite")
+	// The storage setting is a folder, which may already exist or not.
+	path := filepath.Join(t.TempDir(), "nested")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	conn, err := store.Open(t.Context(), path)
 	if err != nil {
