@@ -4,36 +4,39 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
+	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
+	"github.com/WendellAdriel/mailnook/internal/cli"
 	"github.com/WendellAdriel/mailnook/internal/store"
 	"github.com/WendellAdriel/mailnook/internal/webapp"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	if err := run(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "mailnook:", err)
-		os.Exit(1)
-	}
+	code := cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, start)
+	stop()
+	os.Exit(code)
 }
 
-func run(ctx context.Context) (err error) {
-	conn, err := store.Open(ctx, "")
+func start(ctx context.Context, settings cli.Settings) error {
+	cfg := settings.Config
+	if err := cli.CheckPorts(ctx, cfg); err != nil {
+		return err
+	}
+
+	conn, err := store.Open(ctx, cfg.Storage.Path)
 	if err != nil {
 		return err
 	}
 
-	app, err := webapp.New(webapp.Options{Host: "127.0.0.1", Port: 9025, DB: conn})
+	app, err := webapp.New(webapp.Options{Host: cfg.Host, Port: cfg.Web.Port, DB: conn})
 	if err != nil {
 		return errors.Join(err, conn.Close())
 	}
-	defer func() { err = errors.Join(err, app.Close()) }()
 
-	return app.Serve(ctx, "127.0.0.1:9025")
+	return errors.Join(app.Serve(ctx, net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Web.Port))), app.Close())
 }
