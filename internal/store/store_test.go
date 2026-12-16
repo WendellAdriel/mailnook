@@ -42,18 +42,26 @@ func TestDiskDatabaseKeepsRowsAcrossRestarts(t *testing.T) {
 	}
 }
 
-func TestMemoryDatabaseStartsEmpty(t *testing.T) {
+func TestMemoryDatabaseKeepsRowsAcrossQueries(t *testing.T) {
 	conn, err := store.Open(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	ctx := conn.Context(t.Context())
 
-	count, err := db.SelectOne[int64](conn.Context(t.Context()), "select count(*) from migrations")
+	if _, err := db.Exec(ctx, "create table notes (body text not null)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "insert into notes (body) values (?)", "kept"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := db.SelectOne[string](ctx, "select body from notes")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 0 {
-		t.Errorf("migrations ran = %d, want 0", count)
+	if got != "kept" {
+		t.Errorf("body = %q, want %q", got, "kept")
 	}
 }
