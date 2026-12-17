@@ -407,7 +407,7 @@ func (u *Updater) replace(staged string) error {
 	}
 	old := u.Target + ".old"
 	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return fmt.Errorf("another Mailnook may still be running from %s, so close it and try again: %w", old, err)
 	}
 	if err := os.Rename(u.Target, old); err != nil {
 		return err

@@ -96,7 +96,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, start Start) erro
 		case "init":
 			return initFile(stdout, args[1:])
 		case "update":
-			return selfUpdate(ctx, stdout, args[1:])
+			return runUpdate(ctx, stdout, args[1:])
 		case "help":
 			_, err := io.WriteString(stdout, usage)
 			return err
@@ -160,7 +160,7 @@ Flags:
   --rollback    Go back to the binary the last update replaced
 `
 
-func selfUpdate(ctx context.Context, stdout io.Writer, args []string) error {
+func runUpdate(ctx context.Context, stdout io.Writer, args []string) error {
 	var opts update.Options
 	var stable, preview bool
 	set := flag.NewFlagSet("update", flag.ContinueOnError)

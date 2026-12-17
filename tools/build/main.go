@@ -32,10 +32,13 @@ var installNotes []byte
 var archiveTime = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 func main() {
-	version := flag.String("version", release.Next, "the version embedded in every binary")
+	// Without -version a build reports Go's pseudo-version, so a local build
+	// never passes for a release.
+	version := flag.String("version", "", "the release version embedded in every binary; required with -release")
 	assets := flag.Bool("release", false, "also write release binaries, archives and checksums to dist/release")
 	flag.Parse()
-	if !release.ValidVersion(*version) || flag.NArg() != 0 {
+	valid := release.ValidVersion(*version) || *version == "" && !*assets
+	if !valid || flag.NArg() != 0 {
 		_, _ = fmt.Fprintln(os.Stderr, "usage: go run ./tools/build [-version vMAJOR.MINOR.PATCH[-beta.N|-rc.N]] [-release]")
 		os.Exit(1)
 	}
@@ -61,7 +64,7 @@ func build(ctx context.Context, version, dist string, targets []release.Target, 
 		}
 		//nolint:gosec // Go and the targets are fixed, and the version is validated first.
 		cmd := exec.CommandContext(ctx, "go", "build", "-trimpath",
-			"-ldflags", "-s -w -X github.com/WendellAdriel/mailnook/internal/version.Version="+version,
+			"-ldflags", ldflags(version),
 			"-o", output, "./cmd/mailnook")
 		// Pin the settings that change the binary, so the publisher's shell
 		// can't alter a release.
@@ -98,6 +101,14 @@ func build(ctx context.Context, version, dist string, targets []release.Target, 
 	}
 
 	return os.WriteFile(filepath.Join(dist, "release", "checksums.txt"), []byte(checksums.String()), 0o600)
+}
+
+func ldflags(version string) string {
+	if version == "" {
+		return "-s -w"
+	}
+
+	return "-s -w -X github.com/WendellAdriel/mailnook/internal/version.Version=" + version
 }
 
 func executable(goos string) string {

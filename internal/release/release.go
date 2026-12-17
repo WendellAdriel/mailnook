@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Next is the version the build tool embeds when none is given.
+// Next is the release being prepared, which must have notes before it ships.
 const Next = "v0.1.0"
 
 // Repository is where releases are published.
