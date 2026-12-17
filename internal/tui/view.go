@@ -243,9 +243,13 @@ func (m model) listView(p palette, height int) string {
 	first := max(min(in.cursor-room/2, len(in.messages)-room), 0)
 	for i := first; i < len(in.messages) && i < first+room; i++ {
 		msg := in.messages[i]
+		style := lipgloss.NewStyle()
+		if i == in.cursor {
+			style = style.Background(lipgloss.Color(p.wash)).Foreground(lipgloss.Color(p.ink))
+		}
 		mark := "  "
 		if !msg.Read {
-			mark = fg(lime).Render(m.icons.unread) + " "
+			mark = m.icons.unread + " "
 		}
 		from := msg.From.Name
 		if from == "" {
@@ -258,16 +262,13 @@ func (m model) listView(p palette, height int) string {
 		when := ago(m.now, msg.ReceivedAt)
 		left := fmt.Sprintf("%-22s %s", ansi.Truncate(from, 22, "…"), subject)
 		right := fmt.Sprintf("  %s  %9s", number.FileSize(msg.Size), when)
-		line := mark + ansi.Truncate(left, max(width-ansi.StringWidth(right)-2, 10), "…")
-		line += strings.Repeat(" ", max(width-ansi.StringWidth(line)-ansi.StringWidth(right), 0)) + fg(p.muted).Render(right)
-		style := lipgloss.NewStyle()
-		if !msg.Read {
-			style = style.Bold(true)
-		}
-		if i == in.cursor {
-			style = style.Background(lipgloss.Color(p.wash)).Foreground(lipgloss.Color(p.ink))
-		}
-		rows = append(rows, style.Width(width).Render(line))
+		left = ansi.Truncate(left, max(width-ansi.StringWidth(right)-2, 10), "…")
+		left += strings.Repeat(" ", max(width-2-ansi.StringWidth(left)-ansi.StringWidth(right), 0))
+		// Each part ends with a reset, so each carries the row's background
+		// itself; otherwise the selection would stop at the first one.
+		rows = append(rows, style.Bold(true).Foreground(lipgloss.Color(lime)).Render(mark)+
+			style.Bold(!msg.Read).Render(left)+
+			style.Foreground(lipgloss.Color(p.muted)).Render(right))
 	}
 
 	return lipgloss.NewStyle().Padding(1, 1, 0).Render(strings.Join(rows, "\n"))
