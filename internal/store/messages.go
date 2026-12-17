@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -121,6 +122,7 @@ type row struct {
 func (r row) summary() Summary {
 	var from message.Address
 	var to recipients
+	// Save wrote both columns from these types, so they always decode.
 	_ = json.Unmarshal([]byte(r.Sender), &from)
 	_ = json.Unmarshal([]byte(r.Recipients), &to)
 
@@ -136,6 +138,7 @@ const summaryColumns = "id, inbox, sender, recipients, subject, sent_at, receive
 // beyond limit, and publishes the changes. It returns the new message's ID.
 func (s *Store) Save(ctx context.Context, inbox string, limit int, raw []byte, envelope message.Envelope) (int64, error) {
 	msg := message.Parse(raw, envelope)
+	// Marshaling plain structs of strings can't fail.
 	sender, _ := json.Marshal(msg.From)
 	to, _ := json.Marshal(recipients{To: msg.To, Cc: msg.Cc, Bcc: msg.Bcc})
 	headers, _ := json.Marshal(msg.Headers)
@@ -144,13 +147,17 @@ func (s *Store) Save(ctx context.Context, inbox string, limit int, raw []byte, e
 		sentAt = &msg.Date
 	}
 	received := s.now()
+	var search []string
+	for _, a := range slices.Concat([]message.Address{msg.From}, msg.To, msg.Cc, msg.Bcc) {
+		search = append(search, a.Name, a.Address)
+	}
 
 	var dropped []int64
 	ctx = s.conn.Context(ctx)
 	id, err := db.TransactionValue(ctx, func(ctx context.Context) (int64, error) {
 		id, err := db.SelectOne[int64](ctx,
-			"insert into messages (inbox, sender, recipients, subject, sent_at, received_at, size, text, html, headers, raw, read) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false) returning id",
-			inbox, string(sender), string(to), msg.Subject, sentAt, received, msg.Size, msg.Text, msg.HTML, string(headers), raw)
+			"insert into messages (inbox, sender, recipients, subject, search, sent_at, received_at, size, text, html, headers, raw, read) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false) returning id",
+			inbox, string(sender), string(to), msg.Subject, strings.ToLower(strings.Join(search, " ")), sentAt, received, msg.Size, msg.Text, msg.HTML, string(headers), raw)
 		if err != nil {
 			return 0, err
 		}
@@ -178,7 +185,7 @@ func (s *Store) Save(ctx context.Context, inbox string, limit int, raw []byte, e
 	}
 
 	addresses := make([]string, 0, len(msg.To)+len(msg.Cc)+len(msg.Bcc))
-	for _, a := range append(append(append([]message.Address{}, msg.To...), msg.Cc...), msg.Bcc...) {
+	for _, a := range slices.Concat(msg.To, msg.Cc, msg.Bcc) {
 		addresses = append(addresses, a.Address)
 	}
 	s.hub.Publish(events.Event{
@@ -198,8 +205,8 @@ func (s *Store) List(ctx context.Context, inbox string, filter Filter) ([]Summar
 	args := []any{inbox}
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(search)) + "%"
-		query += ` and (lower(sender) like ? escape '\' or lower(recipients) like ? escape '\' or lower(subject) like ? escape '\')`
-		args = append(args, like, like, like)
+		query += ` and (search like ? escape '\' or lower(subject) like ? escape '\')`
+		args = append(args, like, like)
 	}
 	query += " order by id desc"
 	if filter.Limit > 0 {
@@ -231,10 +238,10 @@ func (s *Store) Get(ctx context.Context, inbox string, id int64) (Message, error
 	}
 	r, err := db.SelectOne[full](ctx, "select "+summaryColumns+", text, html, headers, raw from messages where inbox = ? and id = ?", inbox, id)
 	if err != nil {
-		return Message{}, notFound(err)
+		return Message{}, notFound(err, "reading message %d in %s", id, inbox)
 	}
 	msg := Message{Summary: r.summary(), Text: r.Text, HTML: r.HTML, Raw: r.Raw}
-	_ = json.Unmarshal([]byte(r.Headers), &msg.Headers)
+	_ = json.Unmarshal([]byte(r.Headers), &msg.Headers) // Save wrote it from []message.Header.
 
 	msg.Attachments, err = db.Select[AttachmentInfo](ctx,
 		"select id, filename, content_type, length(content) as size from attachments where message_id = ? order by id", id)
@@ -252,7 +259,7 @@ func (s *Store) Attachment(ctx context.Context, inbox string, id, attachment int
 		from attachments a join messages m on m.id = a.message_id
 		where m.inbox = ? and m.id = ? and a.id = ?`, inbox, id, attachment)
 
-	return a, notFound(err)
+	return a, notFound(err, "reading attachment %d of message %d in %s", attachment, id, inbox)
 }
 
 // MarkRead marks the message id in inbox as read.
@@ -313,10 +320,15 @@ func (s *Store) change(ctx context.Context, query string, inbox string, id int64
 	return nil
 }
 
-func notFound(err error) error {
-	if db.IsNotFound(err) {
+// notFound turns a missing row into ErrNotFound and wraps any other error
+// with what was being done.
+func notFound(err error, format string, args ...any) error {
+	switch {
+	case err == nil:
+		return nil
+	case db.IsNotFound(err):
 		return ErrNotFound
 	}
 
-	return err
+	return fmt.Errorf("store: "+format+": %w", append(args, err)...)
 }

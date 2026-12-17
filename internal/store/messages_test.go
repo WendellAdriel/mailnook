@@ -120,6 +120,14 @@ func TestListFiltersAndDeleteClearAndMarkRead(t *testing.T) {
 	if err != nil || len(found) != 1 || found[0].ID != first {
 		t.Errorf("search = %+v, %v; want message %d", found, err, first)
 	}
+	for _, search := range []string{"address", "bcc", "{", `"`} {
+		if found, _ := s.List(t.Context(), "Shop", store.Filter{Search: search}); len(found) != 0 {
+			t.Errorf("search %q matched %d messages through stored JSON, want 0", search, len(found))
+		}
+	}
+	if found, _ := s.List(t.Context(), "Shop", store.Filter{Search: "SHOP"}); len(found) != 2 {
+		t.Errorf("search by sender name matched %d, want 2", len(found))
+	}
 
 	if err := s.MarkRead(t.Context(), "Shop", second); err != nil {
 		t.Fatal(err)

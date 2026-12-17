@@ -21,6 +21,8 @@ func createMessagesTable(ctx context.Context) error {
 		table.Text("sender")
 		table.Text("recipients")
 		table.Text("subject")
+		// search holds the lowercase names and addresses that List matches.
+		table.Text("search")
 		table.Timestamp("sent_at").Nullable()
 		table.Timestamp("received_at")
 		table.Integer("size")
