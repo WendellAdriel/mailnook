@@ -9,6 +9,7 @@
     "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "vitepress": "^1.6.4"
   },
   "overrides": {

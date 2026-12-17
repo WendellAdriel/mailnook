@@ -15,9 +15,6 @@ export default defineConfig({
     ['link', { rel: 'icon', type: 'image/png', href: '/favicon-32.png', sizes: '32x32' }],
     ['link', { rel: 'icon', type: 'image/png', href: '/favicon-16.png', sizes: '16x16' }],
     ['link', { rel: 'apple-touch-icon', href: '/logo-512.png' }],
-    ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
-    ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
-    ['link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap' }],
     ['meta', { name: 'theme-color', content: '#15171C' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: 'Mailnook' }],
@@ -50,7 +47,7 @@ export default defineConfig({
     ],
     sidebar: [
       {
-        text: 'Getting Started',
+        text: 'Getting started',
         items: [
           { text: 'Installation', link: '/getting-started/installation' },
           { text: 'Quick start', link: '/getting-started/quick-start' },

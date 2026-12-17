@@ -1,5 +1,6 @@
 import { h } from 'vue'
 import DefaultTheme from 'vitepress/theme'
+import '@fontsource-variable/jetbrains-mono'
 import InstallBox from './components/InstallBox.vue'
 import './custom.css'
 
