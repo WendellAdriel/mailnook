@@ -22,7 +22,7 @@
     <section class="list">
         <div class="list-tools">
             <form class="search" method="GET" action="/inboxes/{{$inbox.Slug}}" role="search">
-                <input type="search" name="q" value="{{$search}}" placeholder="Search from, to, subject" aria-label="Search messages">
+                <input type="search" name="search" value="{{$search}}" placeholder="Search from, to, subject" aria-label="Search messages">
             </form>
             <form method="POST" action="/inboxes/{{$inbox.Slug}}/clear" id="clear" data-live data-confirm="Delete every message in {{$inbox.Name}}?">
                 {{csrfField}}
@@ -32,7 +32,7 @@
         <ul class="messages" id="messages" data-live>
             {{range .Messages}}
             <li>
-                <a href="/inboxes/{{$inbox.Slug}}/messages/{{.ID}}{{with $search}}?q={{.}}{{end}}" class="message{{if not .Read}} unread{{end}}{{if eq .ID $open}} open{{end}}">
+                <a href="/inboxes/{{$inbox.Slug}}/messages/{{.ID}}{{with $search}}?search={{.}}{{end}}" class="message{{if not .Read}} unread{{end}}{{if eq .ID $open}} open{{end}}">
                     <span class="from">{{or .From.Name .From.Address "(unknown sender)"}}</span>
                     <time datetime="{{.ReceivedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.ReceivedAt.Format "Jan 2 15:04"}}</time>
                     <span class="subject">{{or .Subject "(no subject)"}}</span>
@@ -56,7 +56,7 @@
         {{with .Message}}
         {{$base := printf "/inboxes/%s/messages/%d" $inbox.Slug .ID}}
         <header class="reader-head">
-            <a class="back" href="/inboxes/{{$inbox.Slug}}{{with $search}}?q={{.}}{{end}}">← Back</a>
+            <a class="back" href="/inboxes/{{$inbox.Slug}}{{with $search}}?search={{.}}{{end}}">← Back</a>
             <h1>{{or .Subject "(no subject)"}}</h1>
             <dl class="addresses">
                 <dt>From</dt><dd>{{template "address" .From}}</dd>

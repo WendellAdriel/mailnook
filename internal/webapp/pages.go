@@ -69,7 +69,7 @@ func (s *server) showMessage(r *web.Request) *web.Response {
 }
 
 func (s *server) render(r *web.Request, inbox settings.Inbox, msg *store.Message) *web.Response {
-	search := r.URL.Query().Get("q")
+	search := r.URL.Query().Get("search")
 	messages, err := s.store.List(r, inbox.Name, store.Filter{Search: search, Limit: listLimit})
 	if err != nil {
 		return web.Fail(err)
