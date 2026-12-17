@@ -19,6 +19,9 @@ const multipart = "From: \"Shop\" <shop@example.com>\r\n" +
 	"Content-Type: multipart/mixed; boundary=outer\r\n" +
 	"\r\n" +
 	"--outer\r\n" +
+	"Content-Type: multipart/related; boundary=related\r\n" +
+	"\r\n" +
+	"--related\r\n" +
 	"Content-Type: multipart/alternative; boundary=inner\r\n" +
 	"\r\n" +
 	"--inner\r\n" +
@@ -31,6 +34,14 @@ const multipart = "From: \"Shop\" <shop@example.com>\r\n" +
 	"\r\n" +
 	"<p>Your order is ready.</p>\r\n" +
 	"--inner--\r\n" +
+	// Outlook sends inline images with a Content-ID and no disposition.
+	"--related\r\n" +
+	"Content-Type: image/png\r\n" +
+	"Content-ID: <logo@shop>\r\n" +
+	"Content-Transfer-Encoding: base64\r\n" +
+	"\r\n" +
+	"aGVsbG8=\r\n" +
+	"--related--\r\n" +
 	"--outer\r\n" +
 	"Content-Type: application/pdf\r\n" +
 	"Content-Disposition: attachment; filename=\"invoice.pdf\"\r\n" +
@@ -59,6 +70,7 @@ func TestParseReadsHeadersBodiesAndAttachments(t *testing.T) {
 		HTML: "<p>Your order is ready.</p>",
 		Attachments: []message.Attachment{
 			{Filename: "invoice.pdf", ContentType: "application/pdf", Content: []byte("%PDF-1.4")},
+			{ContentType: "image/png", ContentID: "logo@shop", Content: []byte("hello")},
 		},
 		Size: len(multipart),
 	}

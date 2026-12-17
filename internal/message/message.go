@@ -79,7 +79,9 @@ func Parse(raw []byte, envelope Envelope) Message {
 	if date, err := mail.ParseDate(parsed.GetHeader("Date")); err == nil {
 		msg.Date = date
 	}
-	for _, part := range slices.Concat(parsed.Attachments, parsed.Inlines) {
+	// OtherParts holds the inline images that name no disposition, as
+	// Outlook sends them.
+	for _, part := range slices.Concat(parsed.Attachments, parsed.Inlines, parsed.OtherParts) {
 		msg.Attachments = append(msg.Attachments, Attachment{
 			Filename:    part.FileName,
 			ContentType: part.ContentType,
