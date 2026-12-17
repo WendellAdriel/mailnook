@@ -137,14 +137,14 @@ func (m model) footer(p palette) string {
 	var line string
 	switch {
 	case m.filtering:
-		line = fg(p.accent).Render("/") + m.filterText + fg(p.accent).Render("▏") + "  " +
-			chipRow([]chip{{label: "Search", key: "enter"}, {label: "Cancel", key: "esc"}}, width, p)
+		line = prompt(p, fg(p.accent).Render("/")+m.filterText+fg(p.accent).Render("▏"), width,
+			chip{label: "Search", key: "enter"}, chip{label: "Cancel", key: "esc"})
 	case m.confirmClear:
-		line = fg(p.danger).Render("Delete every message in "+m.inboxes[m.tab-1].Name+"?") + "  " +
-			chipRow([]chip{{label: "Delete them", key: "y", danger: true}, {label: "Keep them", key: "any key"}}, width, p)
+		line = prompt(p, fg(p.danger).Render("Delete every message in "+m.inboxes[m.tab-1].Name+"?"), width,
+			chip{label: "Delete them", key: "y", danger: true, pinned: true}, chip{label: "Keep them", key: "any key"})
 	case m.confirmUpdate:
-		line = fg(p.danger).Render("Mail is kept in memory, so restarting to update clears it.") + "  " +
-			chipRow([]chip{{label: "Update", key: "y", danger: true}, {label: "Wait", key: "any key"}}, width, p)
+		line = prompt(p, fg(p.danger).Render("Mail is kept in memory, so restarting to update clears it."), width,
+			chip{label: "Update", key: "y", danger: true, pinned: true}, chip{label: "Wait", key: "any key"})
 	case m.notice != "":
 		line = fg(p.warning).Render(m.notice)
 	default:
@@ -152,6 +152,11 @@ func (m model) footer(p palette) string {
 	}
 
 	return lipgloss.NewStyle().Padding(0, 1).Render(fg(p.hairline).Render(strings.Repeat("─", width)) + "\n" + ansi.Truncate(line, width, "…"))
+}
+
+// prompt draws a question and the chips that answer it in what's left.
+func prompt(p palette, question string, width int, chips ...chip) string {
+	return question + "  " + chipRow(chips, width-lipgloss.Width(question)-2, p)
 }
 
 // chips are the actions the footer offers where the user is.
@@ -381,7 +386,7 @@ func (m model) logLine(p palette, e events.Event) string {
 		mark = fg(p.danger).Render(m.icons.refused)
 	}
 
-	return at + "  " + mark + " " + inbox + " " + clean(describe(e))
+	return at + "  " + mark + " " + inbox + " " + oneLine(describe(e))
 }
 
 func ago(now, at time.Time) string {
@@ -426,7 +431,7 @@ func (m model) inboxView(p palette, height int) string {
 	room := max(height-1, 1)
 	pad := lipgloss.NewStyle().Padding(1, 1, 0)
 	if !m.sideBySide() {
-		if m.reading != nil {
+		if m.reading != nil && m.readerFocus {
 			return pad.Render(m.readerView(p, m.readerWidth(), room))
 		}
 		return pad.Render(m.listView(p, m.listWidth(), room))
@@ -505,10 +510,10 @@ func (m model) listRow(p palette, msg store.Summary, selected bool, width int) [
 		paint(background, width,
 			segment{text: bar, color: coral},
 			segment{text: mark + " ", color: p.accent, bold: true},
-			segment{text: fit(clean(from), room), color: p.ink, bold: !msg.Read},
+			segment{text: fit(oneLine(from), room), color: p.ink, bold: !msg.Read},
 			segment{text: " " + when, color: p.muted}),
-		paint(background, width, segment{text: bar, color: coral}, segment{text: "  " + clean(subject), color: p.ink, bold: !msg.Read}),
-		paint(background, width, segment{text: bar, color: coral}, segment{text: "  " + clean(to), color: p.muted}),
+		paint(background, width, segment{text: bar, color: coral}, segment{text: "  " + oneLine(subject), color: p.ink, bold: !msg.Read}),
+		paint(background, width, segment{text: bar, color: coral}, segment{text: "  " + oneLine(to), color: p.muted}),
 	}
 }
 
@@ -552,10 +557,10 @@ func (m model) reader(p palette, width int) (head, lines []string) {
 	if subject == "" {
 		subject = "(no subject)"
 	}
-	head = []string{fg(p.ink).Bold(true).Render(ansi.Truncate(clean(subject), width, "…"))}
+	head = []string{fg(p.ink).Bold(true).Render(ansi.Truncate(oneLine(subject), width, "…"))}
 	field := func(label, value string) {
 		if value != "" {
-			head = append(head, fg(p.muted).Render(fmt.Sprintf("%-9s", label))+ansi.Truncate(clean(value), width-9, "…"))
+			head = append(head, fg(p.muted).Render(fmt.Sprintf("%-9s", label))+ansi.Truncate(oneLine(value), width-9, "…"))
 		}
 	}
 	field("From", address(msg.From))
@@ -568,11 +573,13 @@ func (m model) reader(p palette, width int) (head, lines []string) {
 	var text string
 	switch m.view {
 	case headersView:
-		var b strings.Builder
 		for _, h := range msg.Headers {
-			b.WriteString(h.Name + ": " + h.Value + "\n")
+			wrapped := ansi.Wrap(clean(h.Name+": "+h.Value), width, " ")
+			label := len(clean(h.Name)) + 1
+			lines = append(lines, strings.Split(fg(p.muted).Render(wrapped[:label])+wrapped[label:], "\n")...)
 		}
-		text = b.String()
+
+		return head, lines
 	case sourceView:
 		text = string(msg.Raw)
 	case attachmentsView:
@@ -593,13 +600,6 @@ func (m model) reader(p palette, width int) (head, lines []string) {
 	}
 	text = clean(strings.ReplaceAll(text, "\r\n", "\n"))
 	lines = strings.Split(strings.TrimRight(ansi.Wrap(text, width, " "), "\n"), "\n")
-	if m.view == headersView {
-		for i, line := range lines {
-			if label, value, ok := strings.Cut(line, ": "); ok {
-				lines[i] = fg(p.muted).Render(label+":") + " " + value
-			}
-		}
-	}
 
 	return head, lines
 }

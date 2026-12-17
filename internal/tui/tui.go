@@ -146,7 +146,7 @@ type inbox struct {
 }
 
 // show replaces the list. New mail and deletions move the rows, so the cursor
-// stays on the open message, or on the one it was on once the user moved it.
+// stays on the message being read, or on the one it was on once the user moved it.
 // A cursor at the top stays there to show the newest mail.
 func (in *inbox) show(messages []store.Summary, open int64) {
 	selected := open
@@ -324,7 +324,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		in := &m.inboxes[msg.index]
 		if msg.filter == in.filter {
 			var open int64
-			if m.reading != nil && m.tab == msg.index+1 {
+			if m.reading != nil && m.readerFocus && m.tab == msg.index+1 {
 				open = m.reading.ID
 			}
 			in.show(msg.messages, open)

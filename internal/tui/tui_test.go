@@ -362,6 +362,12 @@ func TestNewMailTakesTheTopUnlessTheCursorMovedOrAMessageIsOpen(t *testing.T) {
 	if selected() != "Newer" || m.reading.Subject != "Newer" {
 		t.Errorf("with Newer open, selected %q, want it to stay on Newer", selected())
 	}
+
+	m = press(t, m, "esc", "j")
+	arrive("Latest")
+	if selected() != "Order 42" {
+		t.Errorf("after moving to Order 42, selected %q, want it to stay there", selected())
+	}
 }
 
 func TestOnlyTheFirstBackgroundReportPicksLightOrDark(t *testing.T) {
@@ -370,10 +376,48 @@ func TestOnlyTheFirstBackgroundReportPicksLightOrDark(t *testing.T) {
 		t.Error("the view repaints the terminal before it reported its background")
 	}
 
-	m = update(t, m, tea.BackgroundColorMsg{Color: color.Black})
-	// A later report is Mailnook's own color, such as a light theme's.
 	m = update(t, m, tea.BackgroundColorMsg{Color: color.White})
-	if !m.dark || m.View().BackgroundColor == nil {
-		t.Errorf("dark = %v, want the terminal's first report, dark, to hold", m.dark)
+	// A later report is Mailnook's own color, such as a dark theme's.
+	m = update(t, m, tea.BackgroundColorMsg{Color: color.Black})
+	if m.dark || m.View().BackgroundColor == nil {
+		t.Errorf("dark = %v, want the terminal's first report, light, to hold", m.dark)
+	}
+}
+
+func TestDeletingFromTheListBesideAnOpenMessageDeletesTheSelectedOne(t *testing.T) {
+	m, messages := newTestModel(t)
+	m = press(t, press(t, m, "1", "enter"), "esc", "j", "d")
+	if m.reading == nil || m.reading.Subject != "Order 42" {
+		t.Fatalf("reading = %+v, want Order 42 still open beside the list", m.reading)
+	}
+
+	m = update(t, m, m.load(0)())
+	press(t, m, "d")
+	left, _ := messages.List(t.Context(), "Shop", store.Filter{})
+	if len(left) != 1 || left[0].Subject != "Order 42" {
+		t.Errorf("left %+v, want only the open message, Order 42", left)
+	}
+}
+
+func TestANarrowTerminalShowsTheListWhenItHasTheKeys(t *testing.T) {
+	m, _ := newTestModel(t)
+	m = press(t, press(t, m, "1", "enter"), "esc")
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	if view := m.View().Content; !strings.Contains(view, "Welcome Ana") {
+		t.Errorf("the narrow view hides the list that takes the keys:\n%s", view)
+	}
+}
+
+func TestLineBreaksInASubjectKeepItsRowOnThreeLines(t *testing.T) {
+	m, messages := newTestModel(t)
+	raw := "From: =?utf-8?q?Evil=0AName?= <e@example.com>\r\nSubject: =?utf-8?q?line1=0Aline2?=\r\n\r\nHi\r\n"
+	if _, err := messages.Save(t.Context(), "Shop", 10, []byte(raw), message.Envelope{}); err != nil {
+		t.Fatal(err)
+	}
+	m = update(t, press(t, m, "1"), m.load(0)())
+
+	row := strings.Join(m.listRow(m.theme.palette(m.dark), m.inboxes[0].messages[0], false, 40), "\n")
+	if got := ansi.Strip(row); strings.Count(got, "\n") != 2 || !strings.Contains(got, "line1 line2") {
+		t.Errorf("row = %q, want three lines with the subject on one", got)
 	}
 }

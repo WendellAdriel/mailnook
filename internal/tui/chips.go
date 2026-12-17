@@ -92,6 +92,12 @@ func paint(background string, width int, segments ...segment) string {
 	return b.String()
 }
 
+// oneLine cleans text for a field drawn on one line: a decoded subject or
+// name can hold line breaks.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(clean(text)), " ")
+}
+
 // clean makes text from a message safe to draw: a subject or body could
 // carry escape sequences that move the cursor or change the terminal.
 func clean(text string) string {
