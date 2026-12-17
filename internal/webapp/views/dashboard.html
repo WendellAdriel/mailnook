@@ -27,11 +27,11 @@
     <div><dt>Received since start</dt><dd>{{.Received}}</dd></div>
     <div><dt>Last hour</dt><dd>{{.LastHour}}</dd></div>
     <div><dt>Stored</dt><dd>{{.Stored}} <span class="muted">· {{fileSize .Bytes}}</span></dd></div>
-    <div title="Each refused login or message counts once"><dt>Refused</dt><dd{{if .Failed}} class="failed"{{end}}>{{.Failed}}</dd></div>
+    <div title="Logins and messages the inbox turned away, each counted once"><dt>Refused</dt><dd{{if .Failed}} class="failed"{{end}}>{{.Failed}}</dd></div>
     <div><dt>Last message</dt><dd>{{with .Last}}<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}" data-ago>{{.Format "15:04:05"}}</time>{{else}}<span class="muted">none yet</span>{{end}}</dd></div>
 </dl>
 <div class="chart" role="img" aria-label="Messages per minute over the last hour">
     {{range .Bars}}<span style="height: {{.Height}}%" title="{{.Count}} {{if eq .Count 1}}message{{else}}messages{{end}}, {{if .Ago}}{{.Ago}} min ago{{else}}this minute{{end}}"></span>{{end}}
 </div>
-<p class="chart-axis"><span>60 min ago</span><span>now</span></p>
+<p class="chart-axis"><span>59 min ago</span>{{if .Peak}}<span>peak {{.Peak}}/min</span>{{end}}<span>now</span></p>
 {{end}}
