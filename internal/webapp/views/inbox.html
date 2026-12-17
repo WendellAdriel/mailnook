@@ -1,0 +1,141 @@
+{{template "layout" .}}
+
+{{define "title"}}{{if .Unread}}({{.Unread}}) {{end}}{{if .Message}}{{or .Message.Subject "(no subject)"}} · {{end}}{{.Inbox.Name}} · Mailnook{{end}}
+
+{{define "tabs"}}
+<nav class="tabs" id="tabs" data-live>
+    {{range .Tabs}}
+    <a href="/inboxes/{{.Slug}}" class="tab{{if .Active}} active{{end}}"{{if .Active}} aria-current="page"{{end}}>
+        <span class="tab-name">{{.Name}}</span>
+        <span class="tab-port">:{{.Port}}</span>
+        {{if .Unread}}<span class="badge" title="{{.Unread}} unread">{{.Unread}}</span>{{end}}
+    </a>
+    {{end}}
+</nav>
+{{end}}
+
+{{define "content"}}
+{{$inbox := .Inbox}}
+{{$search := .Search}}
+{{$open := 0}}{{with .Message}}{{$open = .ID}}{{end}}
+<div class="inbox{{if .Message}} reading{{end}}" data-inbox="{{$inbox.Name}}" data-open="{{$open}}" data-url="/inboxes/{{$inbox.Slug}}">
+    <section class="list">
+        <div class="list-tools">
+            <form class="search" method="GET" action="/inboxes/{{$inbox.Slug}}" role="search">
+                <input type="search" name="q" value="{{$search}}" placeholder="Search from, to, subject" aria-label="Search messages">
+            </form>
+            <form method="POST" action="/inboxes/{{$inbox.Slug}}/messages" data-confirm="Delete every message in {{$inbox.Name}}?">
+                {{csrfField}}
+                {{methodField "DELETE"}}
+                <button type="submit" class="button ghost" {{if not $inbox.Total}}disabled{{end}}>Clear inbox</button>
+            </form>
+        </div>
+        <ul class="messages" id="messages" data-live>
+            {{range .Messages}}
+            <li>
+                <a href="/inboxes/{{$inbox.Slug}}/messages/{{.ID}}{{with $search}}?q={{.}}{{end}}" class="message{{if not .Read}} unread{{end}}{{if eq .ID $open}} open{{end}}">
+                    <span class="from">{{or .From.Name .From.Address "(unknown sender)"}}</span>
+                    <time datetime="{{.ReceivedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.ReceivedAt.Format "Jan 2 15:04"}}</time>
+                    <span class="subject">{{or .Subject "(no subject)"}}</span>
+                    <span class="to">to {{range $i, $to := .To}}{{if $i}}, {{end}}{{or $to.Name $to.Address}}{{else}}{{range $i, $to := .Bcc}}{{if $i}}, {{end}}{{$to.Address}}{{end}}{{end}}</span>
+                </a>
+            </li>
+            {{else}}
+            <li class="empty">
+                {{if $search}}
+                <p>No messages match “{{$search}}”.</p>
+                {{else}}
+                <p>No mail yet.</p>
+                <p class="hint">Send to <code>127.0.0.1:{{$inbox.Port}}</code> over SMTP and it shows up here.</p>
+                {{end}}
+            </li>
+            {{end}}
+        </ul>
+    </section>
+
+    <section class="reader">
+        {{with .Message}}
+        {{$base := printf "/inboxes/%s/messages/%d" $inbox.Slug .ID}}
+        <header class="reader-head">
+            <a class="back" href="/inboxes/{{$inbox.Slug}}{{with $search}}?q={{.}}{{end}}">← Back</a>
+            <h1>{{or .Subject "(no subject)"}}</h1>
+            <dl class="addresses">
+                <dt>From</dt><dd>{{template "address" .From}}</dd>
+                {{with .To}}<dt>To</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{template "address" $a}}{{end}}</dd>{{end}}
+                {{with .Cc}}<dt>Cc</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{template "address" $a}}{{end}}</dd>{{end}}
+                {{with .Bcc}}<dt>Bcc</dt><dd>{{range $i, $a := .}}{{if $i}}, {{end}}{{template "address" $a}}{{end}}</dd>{{end}}
+                <dt>Received</dt><dd><time datetime="{{.ReceivedAt.Format "2006-01-02T15:04:05Z07:00"}}" data-full>{{.ReceivedAt.Format "Mon, Jan 2 2006 15:04:05"}}</time> · {{fileSize .Size}}</dd>
+            </dl>
+            <div class="actions">
+                <a class="button ghost" href="{{$base}}/download">Download .eml</a>
+                <form method="POST" action="{{$base}}" data-confirm="Delete this message?">
+                    {{csrfField}}
+                    {{methodField "DELETE"}}
+                    <button type="submit" class="button danger">Delete</button>
+                </form>
+            </div>
+        </header>
+
+        <div class="views" role="tablist">
+            {{if .HTML}}<button type="button" role="tab" data-view="html">HTML</button>{{end}}
+            <button type="button" role="tab" data-view="text">Text</button>
+            <button type="button" role="tab" data-view="headers">Headers</button>
+            <button type="button" role="tab" data-view="source">Source</button>
+            {{with .Attachments}}<button type="button" role="tab" data-view="attachments">Attachments <span class="count">{{len .}}</span></button>{{end}}
+            {{if .HTML}}
+            <span class="widths" aria-label="Preview width">
+                <button type="button" data-width="desktop" aria-pressed="true">Desktop</button>
+                <button type="button" data-width="mobile" aria-pressed="false">Mobile</button>
+            </span>
+            {{end}}
+        </div>
+
+        {{if .HTML}}
+        <div class="view" data-panel="html">
+            {{if $.RemoteImages}}
+            <p class="notice" data-images>
+                Remote images are blocked, so opening this message tells no one.
+                <button type="button" class="link" data-load-images="{{$base}}/html?images=1">Load images</button>
+            </p>
+            {{end}}
+            <div class="frame">
+                <iframe src="{{$base}}/html" sandbox="allow-popups allow-popups-to-escape-sandbox" title="HTML body" referrerpolicy="no-referrer"></iframe>
+            </div>
+        </div>
+        {{end}}
+        <div class="view" data-panel="text">
+            {{if .Text}}<pre class="text">{{.Text}}</pre>{{else}}<p class="muted">This message has no text body.</p>{{end}}
+        </div>
+        <div class="view" data-panel="headers">
+            <table class="headers">
+                {{range .Headers}}<tr><th>{{.Name}}</th><td>{{.Value}}</td></tr>{{end}}
+            </table>
+        </div>
+        <div class="view" data-panel="source">
+            <pre class="text" data-source="{{$base}}/source"><a href="{{$base}}/source">Open the message source</a></pre>
+        </div>
+        {{with .Attachments}}
+        <div class="view" data-panel="attachments">
+            <ul class="attachments">
+                {{range .}}
+                <li>
+                    <a href="{{$base}}/attachments/{{.ID}}" download>
+                        <span class="file">{{or .Filename "(unnamed)"}}</span>
+                        <span class="muted">{{.ContentType}} · {{fileSize .Size}}{{if .ContentID}} · inline{{end}}</span>
+                    </a>
+                </li>
+                {{end}}
+            </ul>
+        </div>
+        {{end}}
+        {{else}}
+        <div class="placeholder">
+            <img src="{{vendorAsset "mailnook" "favicon.svg"}}" alt="" width="56" height="56">
+            <p>Select a message to read it.</p>
+        </div>
+        {{end}}
+    </section>
+</div>
+{{end}}
+
+{{define "address"}}{{if .Name}}{{.Name}} <span class="muted">&lt;{{.Address}}&gt;</span>{{else}}{{.Address}}{{end}}{{end}}

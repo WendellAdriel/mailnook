@@ -37,7 +37,7 @@ func start(ctx context.Context, settings cli.Settings) error {
 		return err
 	}
 
-	app, err := webapp.New(webapp.Options{Host: cfg.Host, Port: cfg.Web.Port, DB: messages.DB()})
+	app, err := webapp.New(webapp.Options{Host: cfg.Host, Port: cfg.Web.Port, Inboxes: cfg.Inboxes, Store: messages, Hub: hub})
 	if err != nil {
 		return errors.Join(err, messages.Close())
 	}

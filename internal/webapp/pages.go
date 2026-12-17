@@ -1,0 +1,239 @@
+package webapp
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"go.laravel.com/web"
+
+	settings "github.com/WendellAdriel/mailnook/internal/config"
+	"github.com/WendellAdriel/mailnook/internal/store"
+)
+
+// listLimit is how many messages an inbox page lists.
+const listLimit = 200
+
+// page is what the inbox view shows.
+type page struct {
+	Tabs     []tab
+	Inbox    tab
+	Search   string
+	Messages []store.Summary
+	// Message is the open message, or nil.
+	Message *store.Message
+	// RemoteImages reports whether the open message's HTML loads images
+	// from the internet, which the view blocks until asked.
+	RemoteImages bool
+	// Unread counts unread mail across every inbox, for the page title.
+	Unread int
+}
+
+// tab is one inbox in the tab bar.
+type tab struct {
+	Name   string
+	Slug   string
+	Port   int
+	Total  int
+	Unread int
+	Active bool
+}
+
+func (s *server) showInbox(r *web.Request) *web.Response {
+	inbox, res := s.inbox(r)
+	if res != nil {
+		return res
+	}
+
+	return s.render(r, inbox, nil)
+}
+
+func (s *server) showMessage(r *web.Request) *web.Response {
+	inbox, id, res := s.target(r)
+	if res != nil {
+		return res
+	}
+	if err := s.store.MarkRead(r, inbox.Name, id); err != nil {
+		return failure(err)
+	}
+	msg, err := s.store.Get(r, inbox.Name, id)
+	if err != nil {
+		return failure(err)
+	}
+
+	return s.render(r, inbox, &msg)
+}
+
+func (s *server) render(r *web.Request, inbox settings.Inbox, msg *store.Message) *web.Response {
+	search := r.URL.Query().Get("q")
+	messages, err := s.store.List(r, inbox.Name, store.Filter{Search: search, Limit: listLimit})
+	if err != nil {
+		return web.Fail(err)
+	}
+	counts, err := s.store.Counts(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	p := page{Search: search, Messages: messages, Message: msg}
+	for _, each := range s.inboxes {
+		count := counts[each.Name]
+		t := tab{Name: each.Name, Slug: each.Slug(), Port: each.Port, Total: count.Total, Unread: count.Unread, Active: each.Name == inbox.Name}
+		if t.Active {
+			p.Inbox = t
+		}
+		p.Tabs = append(p.Tabs, t)
+		p.Unread += count.Unread
+	}
+	if msg != nil {
+		p.RemoteImages = remoteImage.MatchString(msg.HTML)
+	}
+
+	return web.View("inbox", p)
+}
+
+func (s *server) deleteMessage(r *web.Request) *web.Response {
+	inbox, id, res := s.target(r)
+	if res != nil {
+		return res
+	}
+	if err := s.store.Delete(r, inbox.Name, id); err != nil && !store.IsNotFound(err) {
+		return web.Fail(err)
+	}
+
+	return web.Redirect("/inboxes/" + inbox.Slug())
+}
+
+func (s *server) clearInbox(r *web.Request) *web.Response {
+	inbox, res := s.inbox(r)
+	if res != nil {
+		return res
+	}
+	if err := s.store.Clear(r, inbox.Name); err != nil {
+		return web.Fail(err)
+	}
+
+	return web.Redirect("/inboxes/" + inbox.Slug())
+}
+
+// remoteImage finds an image, background or stylesheet that loads from the
+// internet.
+var remoteImage = regexp.MustCompile(`(?i)(?:\b(?:src|background|srcset)\s*=\s*["']?\s*|url\(\s*["']?\s*)(?:https?:)?//`)
+
+// cid finds the cid: links that point at a message's inline parts.
+var cid = regexp.MustCompile(`(?i)cid:([^"'\s)>]+)`)
+
+// imageType matches the content types an inline part may be embedded as.
+var imageType = regexp.MustCompile(`^image/[a-z0-9.+-]+$`)
+
+// messageHTML serves a message's HTML body for the sandboxed frame on the
+// message page. Its policy runs no script, submits no form and loads nothing
+// from the internet unless ?images=1 allows remote images; inline parts are
+// embedded as data: URLs.
+func (s *server) messageHTML(r *web.Request) *web.Response {
+	inbox, id, res := s.target(r)
+	if res != nil {
+		return res
+	}
+	msg, err := s.store.Get(r, inbox.Name, id)
+	if err != nil {
+		return failure(err)
+	}
+
+	images := "data:"
+	if r.URL.Query().Get("images") == "1" {
+		images = "data: http: https:"
+	}
+	html := s.inline(r, inbox, msg)
+
+	return web.HTML(`<!DOCTYPE html><base target="_blank">`+html).
+		WithHeader("Content-Security-Policy", fmt.Sprintf(
+			"default-src 'none'; style-src 'unsafe-inline' %[1]s; img-src %[1]s; font-src %[1]s; form-action 'none'; base-uri 'none'; sandbox allow-popups allow-popups-to-escape-sandbox",
+			images)).
+		WithHeader("Referrer-Policy", "no-referrer").
+		WithHeader("Cache-Control", "no-store")
+}
+
+// inline swaps each cid: link in msg's HTML for its part's content.
+func (s *server) inline(r *web.Request, inbox settings.Inbox, msg store.Message) string {
+	parts := map[string]int64{}
+	for _, a := range msg.Attachments {
+		if a.ContentID != "" {
+			parts[strings.ToLower(a.ContentID)] = a.ID
+		}
+	}
+	if len(parts) == 0 {
+		return msg.HTML
+	}
+
+	return cid.ReplaceAllStringFunc(msg.HTML, func(link string) string {
+		id, ok := parts[strings.ToLower(cid.FindStringSubmatch(link)[1])]
+		if !ok {
+			return link
+		}
+		a, err := s.store.Attachment(r, inbox.Name, msg.ID, id)
+		if err != nil || !imageType.MatchString(a.ContentType) {
+			return link
+		}
+
+		return "data:" + a.ContentType + ";base64," + base64.StdEncoding.EncodeToString(a.Content)
+	})
+}
+
+// messageSource returns the raw message as text, under a policy that keeps
+// it from running if opened on its own.
+func (s *server) messageSource(r *web.Request) *web.Response {
+	inbox, id, res := s.target(r)
+	if res != nil {
+		return res
+	}
+	msg, err := s.store.Get(r, inbox.Name, id)
+	if err != nil {
+		return failure(err)
+	}
+
+	return web.Text(string(msg.Raw)).
+		WithHeader("Content-Security-Policy", "default-src 'none'; sandbox").
+		WithHeader("Cache-Control", "no-store")
+}
+
+func (s *server) downloadMessage(r *web.Request) *web.Response {
+	inbox, id, res := s.target(r)
+	if res != nil {
+		return res
+	}
+	msg, err := s.store.Get(r, inbox.Name, id)
+	if err != nil {
+		return failure(err)
+	}
+
+	return web.Attachment(inbox.Slug()+"-"+strconv.FormatInt(id, 10)+".eml", bytes.NewReader(msg.Raw))
+}
+
+// downloadAttachment always downloads, so an HTML or SVG attachment never
+// runs as a page of the inbox.
+func (s *server) downloadAttachment(r *web.Request) *web.Response {
+	inbox, id, res := s.target(r)
+	if res != nil {
+		return res
+	}
+	attachment, err := r.PathInt("attachment")
+	if err != nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	a, err := s.store.Attachment(r, inbox.Name, id, attachment)
+	if err != nil {
+		return failure(err)
+	}
+	name := a.Filename
+	if name == "" {
+		name = "attachment-" + strconv.FormatInt(a.ID, 10)
+	}
+
+	return web.Attachment(name, bytes.NewReader(a.Content)).
+		WithHeader("Content-Type", "application/octet-stream")
+}

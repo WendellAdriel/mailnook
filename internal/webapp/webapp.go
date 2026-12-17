@@ -4,7 +4,11 @@
 package webapp
 
 import (
+	"context"
+	"embed"
 	"fmt"
+	"html/template"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
@@ -13,10 +17,19 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
-	"go.laravel.com/db"
-	"go.laravel.com/routing"
-	"go.laravel.com/web"
+	"go.laravel.com/middleware"
+	"go.laravel.com/number"
+
+	settings "github.com/WendellAdriel/mailnook/internal/config"
+	"github.com/WendellAdriel/mailnook/internal/events"
+	"github.com/WendellAdriel/mailnook/internal/store"
 )
+
+// resources holds the views and the assets they load, so the binary needs no
+// files beside it.
+//
+//go:embed views assets
+var resources embed.FS
 
 // Options configures the web application.
 type Options struct {
@@ -24,8 +37,12 @@ type Options struct {
 	// the URL the application trusts as its own.
 	Host string
 	Port int
-	// DB is the open message store. Closing the application closes it.
-	DB *db.DB
+	// Inboxes are the inboxes the UI shows, in order.
+	Inboxes []settings.Inbox
+	// Store holds the messages. Closing the application closes it.
+	Store *store.Store
+	// Hub streams new mail and deletions to open browsers.
+	Hub *events.Hub
 	// Logger receives the framework's logs. Nil discards them, so nothing
 	// writes over the terminal UI.
 	Logger *slog.Logger
@@ -46,6 +63,8 @@ func New(options Options) (*laravel.App, error) {
 		// Nothing outlives the process, so a fresh key per run is enough to
 		// encrypt the framework's cookies.
 		"APP_KEY": crypt.GenerateKey(crypt.AES256CBC),
+		// Quitting shouldn't wait long for open live-update streams.
+		"SERVER_SHUTDOWN_TIMEOUT": "2",
 	})
 
 	cfg := config.FromEnv(env)
@@ -63,12 +82,23 @@ func New(options Options) (*laravel.App, error) {
 		Disks:   map[string]config.Disk{"local": config.LocalDisk{Root: "storage"}},
 	}
 
+	views, _ := fs.Sub(resources, "views")
+	s := &server{store: options.Store, hub: options.Hub, inboxes: options.Inboxes}
 	app, err := laravel.New(laravel.Options{
 		Config: cfg,
 		Env:    env,
-		DB:     options.DB,
+		DB:     options.Store.DB(),
 		Logger: logger,
-		Routes: laravel.Routes{Web: routes},
+		Views:  views,
+		ViewFuncs: func(context.Context) template.FuncMap {
+			return template.FuncMap{"fileSize": number.FileSize[int]}
+		},
+		Routes: laravel.Routes{Web: s.webRoutes},
+		// Laravel opens /api to every origin, which would let any website
+		// you visit read your mail. Mailnook's API is for local tools only.
+		Middleware: func(m *laravel.Middleware, _ *config.Config) {
+			m.Remove(middleware.HandleCORS{})
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("webapp: building the application: %w", err)
@@ -84,10 +114,4 @@ func URL(host string, port int) string {
 	}
 
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
-}
-
-func routes(route *routing.Router, _ *config.Config) {
-	route.Get("/", func(*web.Request) *web.Response {
-		return web.Text("Mailnook")
-	})
 }
