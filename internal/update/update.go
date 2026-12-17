@@ -516,3 +516,80 @@ func (u *Updater) Run(ctx context.Context, w io.Writer, current string, opts Opt
 	_, err = fmt.Fprintln(w, "Roll back with: mailnook update --rollback")
 	return err
 }
+
+// Update installs the newest release on the stored channel over current and
+// returns its tag, or "" when current is the newest.
+func (u *Updater) Update(ctx context.Context, current string) (string, error) {
+	if !release.ValidVersion(current) {
+		return "", ErrDevelopmentBuild
+	}
+	releases, err := u.Releases(ctx)
+	if err != nil {
+		return "", err
+	}
+	next, ok := Latest(releases, u.Channel())
+	if !ok || release.Compare(next.Tag, current) <= 0 {
+		return "", nil
+	}
+	if _, err := u.Install(ctx, next, current); err != nil {
+		return "", err
+	}
+
+	return next.Tag, nil
+}
+
+// checkEvery is how often the terminal UI asks GitHub for a new release.
+const checkEvery = 24 * time.Hour
+
+type lastCheck struct {
+	At     time.Time `json:"at"`
+	Latest string    `json:"latest"`
+}
+
+// CheckDaily is Check, asking GitHub at most once a day: in between it
+// answers with what the last check found.
+func (u *Updater) CheckDaily(ctx context.Context, current string, now time.Time) (string, error) {
+	path := filepath.Join(u.Dir, "last-check.json")
+	var last lastCheck
+	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &last) == nil && now.Sub(last.At) < checkEvery { //nolint:gosec // Mailnook's own settings.
+		if release.ValidVersion(current) && release.ValidVersion(last.Latest) && release.Compare(last.Latest, current) > 0 {
+			return last.Latest, nil
+		}
+		return "", nil
+	}
+
+	latest, err := u.Check(ctx, current)
+	if err != nil {
+		return "", err
+	}
+	data, _ := json.Marshal(lastCheck{At: now, Latest: latest})
+	if err := os.MkdirAll(u.Dir, 0o750); err != nil {
+		return latest, err
+	}
+
+	return latest, os.WriteFile(path, data, 0o600)
+}
+
+// NewNotes returns current's release notes the first time a release runs
+// after an update, and "" otherwise. A fresh install shows none.
+func (u *Updater) NewNotes(current string) string {
+	if !release.ValidVersion(current) {
+		return ""
+	}
+	path := filepath.Join(u.Dir, "seen-version")
+	data, _ := os.ReadFile(path) //nolint:gosec // Mailnook's own settings.
+	seen := strings.TrimSpace(string(data))
+	if seen == current {
+		return ""
+	}
+	if os.MkdirAll(u.Dir, 0o750) != nil || os.WriteFile(path, []byte(current+"\n"), 0o600) != nil {
+		// Notes that can't be marked seen would show on every start.
+		return ""
+	}
+	if !release.ValidVersion(seen) || release.Compare(current, seen) < 0 {
+		return ""
+	}
+	notes, _ := release.Notes(current)
+
+	return notes
+}

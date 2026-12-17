@@ -33,20 +33,37 @@ type Options struct {
 	Theme string
 	Icons string
 	// Open opens a link in the browser. Nil uses browser.Open.
-	Open func(ctx context.Context, link string) error
+	Open    func(ctx context.Context, link string) error
+	Updates Updates
 }
 
-// Run draws the terminal UI until the user quits or ctx is done.
-func Run(ctx context.Context, options Options) error {
+// Updates checks for and installs new releases. Nil functions turn the
+// update banner off.
+type Updates struct {
+	// Check returns a release newer than the running one, or "".
+	Check func(ctx context.Context) (string, error)
+	// Install installs the newest release and returns its version.
+	Install func(ctx context.Context) (string, error)
+	// Restart reports that Run's caller can start the new binary in place.
+	Restart bool
+	// Notes are what changed in the running release, shown once at start
+	// after an update.
+	Notes string
+}
+
+// Run draws the terminal UI until the user quits or ctx is done. It reports
+// whether an update was installed and the caller should restart Mailnook.
+func Run(ctx context.Context, options Options) (restart bool, err error) {
 	received, stop := options.Hub.Subscribe(1024)
 	defer stop()
 
-	_, err := tea.NewProgram(newModel(ctx, options, received), tea.WithContext(ctx)).Run()
+	final, err := tea.NewProgram(newModel(ctx, options, received), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil || errors.Is(err, tea.ErrInterrupted) {
-		return nil
+		return false, nil
 	}
+	m, ok := final.(model)
 
-	return err
+	return err == nil && ok && m.restart, err
 }
 
 // logSize is how many session lines the dashboard keeps.
@@ -83,6 +100,13 @@ type model struct {
 	scroll  int
 	// notice is the last error or confirmation, shown in the footer.
 	notice string
+
+	// notes shows the release notes until a key closes them.
+	notes bool
+	// latest is a newer release to install with u, or "".
+	latest   string
+	updating bool
+	restart  bool
 }
 
 // inbox is one inbox tab's list.
@@ -130,7 +154,15 @@ type (
 		err     error
 	}
 	// doneMsg reports an action that changes nothing on screen by itself.
-	doneMsg struct{ err error }
+	doneMsg    struct{ err error }
+	checkedMsg struct {
+		latest string
+		err    error
+	}
+	updatedMsg struct {
+		version string
+		err     error
+	}
 )
 
 func newModel(ctx context.Context, options Options, received <-chan events.Event) model {
@@ -140,7 +172,7 @@ func newModel(ctx context.Context, options Options, received <-chan events.Event
 	m := model{
 		ctx: ctx, options: options, received: received,
 		theme: themeNamed(options.Theme), dark: true, icons: iconsNamed(options.Icons),
-		width: 80, height: 24, now: time.Now(),
+		width: 80, height: 24, now: time.Now(), notes: options.Updates.Notes != "",
 	}
 	for _, each := range options.Inboxes {
 		m.inboxes = append(m.inboxes, inbox{Inbox: each})
@@ -153,7 +185,7 @@ func newModel(ctx context.Context, options Options, received <-chan events.Event
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.wait(), tick(), m.loadCounts()}
+	cmds := []tea.Cmd{m.wait(), tick(), m.loadCounts(), m.checkForUpdate()}
 	if m.theme.follows() {
 		cmds = append(cmds, tea.RequestBackgroundColor)
 	}
@@ -192,6 +224,37 @@ func (m model) loadCounts() tea.Cmd {
 	return func() tea.Msg {
 		counts, err := m.options.Store.Counts(m.ctx)
 		return countsMsg{counts: counts, err: err}
+	}
+}
+
+// checkForUpdate asks for a newer release once, at start. A failed check
+// stays quiet: it's no reason to interrupt reading mail.
+func (m model) checkForUpdate() tea.Cmd {
+	check := m.options.Updates.Check
+	if check == nil {
+		return nil
+	}
+
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, 15*time.Second)
+		defer cancel()
+		latest, err := check(ctx)
+		return checkedMsg{latest: latest, err: err}
+	}
+}
+
+func (m model) installUpdate() (tea.Model, tea.Cmd) {
+	install := m.options.Updates.Install
+	if m.latest == "" || m.updating || install == nil {
+		return m, nil
+	}
+	m.updating, m.notice = true, "Updating to "+m.latest+"…"
+
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, 5*time.Minute)
+		defer cancel()
+		version, err := install(ctx)
+		return updatedMsg{version: version, err: err}
 	}
 }
 
@@ -256,6 +319,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.notice = msg.err.Error()
 		}
+	case checkedMsg:
+		if msg.err == nil {
+			m.latest = msg.latest
+		}
+	case updatedMsg:
+		m.updating = false
+		switch {
+		case msg.err != nil:
+			m.notice = "Couldn't update: " + msg.err.Error() + ". Try mailnook update in a terminal."
+		case msg.version == "":
+			m.latest, m.notice = "", "Mailnook is up to date."
+		case m.options.Updates.Restart:
+			m.restart = true
+			return m, tea.Quit
+		default:
+			m.latest, m.notice = "", "Updated to "+msg.version+". Start mailnook again to use it."
+		}
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	}
@@ -292,8 +372,8 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	switch {
-	case m.help:
-		m.help = false
+	case m.help, m.notes:
+		m.help, m.notes = false, false
 		return m, nil
 	case m.filtering:
 		return m.typeFilter(key)
@@ -314,6 +394,8 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.help = true
 	case "w":
 		return m, m.open(m.options.WebURL)
+	case "u":
+		return m.installUpdate()
 	case "tab", "right", "l":
 		m.switchTo((m.tab + 1) % (len(m.inboxes) + 1))
 	case "shift+tab", "left", "h":

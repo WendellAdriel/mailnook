@@ -28,6 +28,8 @@ func (m model) View() tea.View {
 	switch {
 	case m.help:
 		body = m.helpView(p)
+	case m.notes:
+		body = m.notesView(p)
 	case m.tab == 0:
 		body = m.dashboardView(p, height)
 	case m.reading != nil:
@@ -66,6 +68,9 @@ func (m model) title() string {
 
 func (m model) header(p palette) string {
 	brand := fg(coral).Bold(true).Render("mailnook") + " " + fg(p.muted).Render(m.options.Version)
+	if m.latest != "" && !m.updating {
+		brand += "  " + fg(lime).Render(m.icons.update+" "+m.latest+" is out, press u to update")
+	}
 	web := fg(p.muted).Render(m.options.WebURL)
 	gap := m.width - ansi.StringWidth(brand) - ansi.StringWidth(web) - 2
 	top := ansi.Truncate(brand, m.width-2, "…")
@@ -341,6 +346,7 @@ func (m model) helpView(p palette) string {
 		{"w", "open the web inbox"},
 		{"d", "delete the message"},
 		{"c", "clear the inbox"},
+		{"u", "install the update the header offers"},
 		{"q, ctrl+c", "quit and stop every inbox"},
 	}
 	rows := []string{fg(p.ink).Bold(true).Render("Keys"), ""}
@@ -348,6 +354,17 @@ func (m model) helpView(p palette) string {
 		rows = append(rows, fg(p.accent).Render(fmt.Sprintf("%-16s", k[0]))+k[1])
 	}
 	rows = append(rows, "", fg(p.muted).Render("Press any key to close."))
+
+	return lipgloss.NewStyle().Padding(1, 2).Render(strings.Join(rows, "\n"))
+}
+
+func (m model) notesView(p palette) string {
+	width := max(m.width-4, 10)
+	rows := []string{
+		fg(p.ink).Bold(true).Render("What's new in " + m.options.Version), "",
+		ansi.Wrap(strings.TrimSpace(m.options.Updates.Notes), width, " "), "",
+		fg(p.muted).Render("Press any key to close."),
+	}
 
 	return lipgloss.NewStyle().Padding(1, 2).Render(strings.Join(rows, "\n"))
 }

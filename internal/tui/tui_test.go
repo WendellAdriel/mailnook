@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -173,6 +174,57 @@ func TestAMessageThatOpensAfterItsTabWasLeftStaysClosed(t *testing.T) {
 	m = update(t, m, read())
 	if m.reading != nil {
 		t.Errorf("Admin's tab opened %q from Shop", m.reading.Subject)
+	}
+}
+
+func TestTheHeaderOffersAnUpdateAndUInstallsIt(t *testing.T) {
+	m, _ := newTestModel(t)
+	installed := 0
+	m.options.Updates = Updates{
+		Install: func(context.Context) (string, error) { installed++; return "v0.2.0", nil },
+		Restart: true,
+	}
+	m = press(t, m, "u")
+	if installed != 0 {
+		t.Fatal("u installed an update before one was offered")
+	}
+
+	m = update(t, m, checkedMsg{latest: "v0.2.0"})
+	if header := m.header(m.theme.palette(m.dark)); !strings.Contains(header, "v0.2.0 is out, press u to update") {
+		t.Errorf("the header doesn't offer v0.2.0:\n%s", header)
+	}
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	m = next.(model)
+	next, quit := m.Update(cmd())
+	m = next.(model)
+	if installed != 1 || !m.restart {
+		t.Fatalf("after u: %d installs, restart %v; want 1 install and a restart", installed, m.restart)
+	}
+	if _, ok := quit().(tea.QuitMsg); !ok {
+		t.Error("an installed update didn't quit to restart")
+	}
+}
+
+func TestAFailedUpdateKeepsTheOfferAndSaysWhy(t *testing.T) {
+	m, _ := newTestModel(t)
+	m.options.Updates.Install = func(context.Context) (string, error) { return "", errors.New("GitHub answered HTTP 503") }
+	m = update(t, m, checkedMsg{latest: "v0.2.0"})
+
+	m = press(t, m, "u")
+	if m.restart || m.latest != "v0.2.0" || !strings.Contains(m.notice, "GitHub answered HTTP 503") {
+		t.Errorf("after a failed update: restart %v, latest %q, notice %q", m.restart, m.latest, m.notice)
+	}
+}
+
+func TestReleaseNotesShowAtStartUntilAKeyClosesThem(t *testing.T) {
+	m, _ := newTestModel(t)
+	m = newModel(t.Context(), Options{Version: "v0.2.0", Store: m.options.Store, Updates: Updates{Notes: "Faster inboxes."}}, nil)
+	if !strings.Contains(m.View().Content, "What's new in v0.2.0") {
+		t.Fatal("the notes don't show at start")
+	}
+	m = press(t, m, "x")
+	if strings.Contains(m.View().Content, "What's new") {
+		t.Error("the notes still show after a key")
 	}
 }
 

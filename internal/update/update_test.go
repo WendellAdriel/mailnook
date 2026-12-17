@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/WendellAdriel/mailnook/internal/release"
 	"github.com/WendellAdriel/mailnook/internal/update"
 )
 
@@ -217,5 +219,44 @@ func TestRunInstallsTheRequestedReleaseAndStoresTheChannel(t *testing.T) {
 	}
 	if err := u.Run(t.Context(), &out, "v0.3.0-rc.1", update.Options{Version: "v9.9.9"}); err == nil {
 		t.Error("Run installed a release that doesn't exist")
+	}
+}
+
+func TestCheckDailyAsksGitHubOnceADay(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.2.0": false}, nil)
+	u := newUpdater(t, g, "")
+	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+
+	if got, err := u.CheckDaily(t.Context(), "v0.1.0", now); err != nil || got != "v0.2.0" {
+		t.Fatalf("the first CheckDaily = %q, %v; want v0.2.0", got, err)
+	}
+	g.Close()
+	if got, err := u.CheckDaily(t.Context(), "v0.1.0", now.Add(23*time.Hour)); err != nil || got != "v0.2.0" {
+		t.Errorf("a check within a day = %q, %v; want the cached v0.2.0 without asking GitHub", got, err)
+	}
+	if got, _ := u.CheckDaily(t.Context(), "v0.2.0", now.Add(time.Hour)); got != "" {
+		t.Errorf("after updating to v0.2.0 the cached check offers %q, want nothing", got)
+	}
+	if _, err := u.CheckDaily(t.Context(), "v0.1.0", now.Add(25*time.Hour)); err == nil {
+		t.Error("a check a day later didn't ask GitHub again")
+	}
+}
+
+func TestNewNotesShowOnceAfterAnUpdate(t *testing.T) {
+	u := &update.Updater{Dir: t.TempDir()}
+	if notes := u.NewNotes(release.Next); notes != "" {
+		t.Errorf("a fresh install shows notes %q, want none", notes)
+	}
+	if err := os.WriteFile(filepath.Join(u.Dir, "seen-version"), []byte("v0.0.9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if notes := u.NewNotes(release.Next); notes == "" {
+		t.Errorf("the first start of %s after an update shows no notes", release.Next)
+	}
+	if notes := u.NewNotes(release.Next); notes != "" {
+		t.Error("the notes show again on the next start")
+	}
+	if notes := u.NewNotes("dev"); notes != "" {
+		t.Error("a development build shows notes")
 	}
 }
