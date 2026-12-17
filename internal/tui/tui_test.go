@@ -1,0 +1,174 @@
+package tui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/WendellAdriel/mailnook/internal/config"
+	"github.com/WendellAdriel/mailnook/internal/events"
+	"github.com/WendellAdriel/mailnook/internal/message"
+	"github.com/WendellAdriel/mailnook/internal/stats"
+	"github.com/WendellAdriel/mailnook/internal/store"
+)
+
+func newTestModel(t *testing.T) (model, *store.Store) {
+	t.Helper()
+	hub := &events.Hub{}
+	messages, err := store.New(t.Context(), "", hub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = messages.Close() })
+	for _, subject := range []string{"Order 41", "Welcome Ana", "Order 42"} {
+		raw := "From: Shop <shop@example.com>\r\nTo: ana@example.com\r\nSubject: " + subject + "\r\n\r\nHi\r\n"
+		if _, err := messages.Save(t.Context(), "Shop", 10, []byte(raw), message.Envelope{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inboxes := []config.Inbox{{Name: "Shop", Port: 2525}, {Name: "Admin", Port: 2526}}
+	m := newModel(t.Context(), Options{
+		Inboxes: inboxes, Store: messages, Hub: hub, Stats: stats.New([]string{"Shop", "Admin"}, nil),
+		WebURL: "http://127.0.0.1:9025", Open: func(context.Context, string) error { return nil },
+	}, nil)
+	m.width, m.height = 100, 30
+
+	return update(t, m, m.load(0)()), messages
+}
+
+func update(t *testing.T, m model, msg tea.Msg) model {
+	t.Helper()
+	next, _ := m.Update(msg)
+
+	return next.(model)
+}
+
+// press sends keys and runs the command the last one returns, which is how
+// the program would deliver its result.
+func press(t *testing.T, m model, keys ...string) model {
+	t.Helper()
+	var cmd tea.Cmd
+	for _, k := range keys {
+		key := tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
+		switch k {
+		case "enter":
+			key = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "esc":
+			key = tea.KeyPressMsg{Code: tea.KeyEscape}
+		}
+		var next tea.Model
+		next, cmd = m.Update(key)
+		m = next.(model)
+	}
+	if cmd != nil {
+		if msg := cmd(); msg != nil {
+			m = update(t, m, msg)
+		}
+	}
+
+	return m
+}
+
+func TestClearingAnInboxAsksFirst(t *testing.T) {
+	m, messages := newTestModel(t)
+
+	m = press(t, m, "1", "c", "n")
+	if left, _ := messages.List(t.Context(), "Shop", store.Filter{}); len(left) != 3 {
+		t.Fatalf("after declining, %d messages are left, want 3", len(left))
+	}
+	if !strings.Contains(m.notice, "Kept") {
+		t.Errorf("notice = %q, want it to say the inbox was kept", m.notice)
+	}
+
+	press(t, m, "c", "y")
+	if left, _ := messages.List(t.Context(), "Shop", store.Filter{}); len(left) != 0 {
+		t.Errorf("after confirming, %d messages are left, want 0", len(left))
+	}
+}
+
+func TestTheFilterNarrowsTheListAndEscClearsIt(t *testing.T) {
+	m, _ := newTestModel(t)
+
+	m = press(t, m, "1", "/", "o", "r", "d", "e", "r", "enter")
+	if got := len(m.inboxes[0].messages); got != 2 {
+		t.Fatalf("filtered list has %d messages, want the 2 orders", got)
+	}
+	if view := m.View().Content; !strings.Contains(view, "Order 42") || strings.Contains(view, "Welcome Ana") {
+		t.Errorf("the filtered view shows the wrong messages:\n%s", view)
+	}
+
+	m = press(t, m, "esc")
+	if got := len(m.inboxes[0].messages); got != 3 {
+		t.Errorf("after esc, the list has %d messages, want all 3", got)
+	}
+}
+
+func TestReadingAMessageMarksItReadAndDeleteRemovesIt(t *testing.T) {
+	m, messages := newTestModel(t)
+
+	m = press(t, m, "1", "enter")
+	if m.reading == nil || m.reading.Subject != "Order 42" {
+		t.Fatalf("reading = %+v, want the newest message, Order 42", m.reading)
+	}
+	if got, _ := messages.Get(t.Context(), "Shop", m.reading.ID); !got.Read {
+		t.Error("the message wasn't marked read")
+	}
+
+	id := m.reading.ID
+	m = press(t, m, "d")
+	if _, err := messages.Get(t.Context(), "Shop", id); !store.IsNotFound(err) {
+		t.Errorf("after d, Get = %v, want not found", err)
+	}
+	if m.reading != nil {
+		t.Error("the deleted message is still open")
+	}
+}
+
+func TestPlainPrintsOneLinePerEvent(t *testing.T) {
+	at := time.Date(2026, 12, 17, 10, 0, 0, 0, time.Local)
+	sent := []events.Event{
+		{Kind: events.MessageReceived, Inbox: "Shop", At: at, From: "shop@example.com", To: []string{"ana@example.com"}, Subject: "Hi", Size: 2048},
+		{Kind: events.SessionFailed, Inbox: "Admin", At: at, Reason: "login refused for admin", Remote: "127.0.0.1:5000"},
+	}
+	for _, asJSON := range []bool{false, true} {
+		received := make(chan events.Event, len(sent))
+		for _, e := range sent {
+			received <- e
+		}
+		var out bytes.Buffer
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- printEvents(ctx, &out, received, asJSON) }()
+		for len(received) > 0 {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(10 * time.Millisecond)
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("json=%v printed %d lines, want 2:\n%s", asJSON, len(lines), out.String())
+		}
+		if asJSON {
+			var got events.Event
+			if err := json.Unmarshal([]byte(lines[1]), &got); err != nil || got.Reason != "login refused for admin" {
+				t.Errorf("JSON line = %s (%v), want the refusal", lines[1], err)
+			}
+			continue
+		}
+		if want := `10:00:00  Shop         received  shop@example.com → ana@example.com  "Hi"  2 KB`; lines[0] != want {
+			t.Errorf("line = %q, want %q", lines[0], want)
+		}
+		if !strings.Contains(lines[1], "refused   login refused for admin from 127.0.0.1:5000") {
+			t.Errorf("line = %q, want the refusal and where it came from", lines[1])
+		}
+	}
+}

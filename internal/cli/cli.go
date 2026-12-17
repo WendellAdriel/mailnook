@@ -10,8 +10,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/WendellAdriel/mailnook/internal/config"
+	"github.com/WendellAdriel/mailnook/internal/tui"
 	"github.com/WendellAdriel/mailnook/internal/version"
 )
 
@@ -178,6 +181,12 @@ func parse(args []string) (flags, error) {
 	}
 	if last := f.smtpPort + f.inboxes - 1; f.smtpPort < 1 || last > 65535 {
 		return f, usagef("--smtp-port %d leaves no room for %d inboxes: use 1 to %d", f.smtpPort, f.inboxes, 65536-f.inboxes)
+	}
+	if !slices.Contains(tui.Themes(), f.theme) {
+		return f, usagef("--theme %q isn't a theme: use %s", f.theme, strings.Join(tui.Themes(), ", "))
+	}
+	if !slices.Contains(tui.IconSets(), f.icons) {
+		return f, usagef("--icons %q isn't an icon set: use %s", f.icons, strings.Join(tui.IconSets(), " or "))
 	}
 	if f.maxMessages < 1 {
 		return f, usagef("--max-messages must be 1 or more")

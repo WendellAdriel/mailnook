@@ -1,0 +1,430 @@
+// Package tui draws Mailnook's terminal UI: a dashboard with every SMTP
+// session, and a tab per inbox to read, delete and clear mail. Without a
+// terminal, Plain prints the same events one line each.
+package tui
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/WendellAdriel/mailnook/internal/browser"
+	"github.com/WendellAdriel/mailnook/internal/config"
+	"github.com/WendellAdriel/mailnook/internal/events"
+	"github.com/WendellAdriel/mailnook/internal/stats"
+	"github.com/WendellAdriel/mailnook/internal/store"
+)
+
+// Options is what the terminal UI shows and acts on.
+type Options struct {
+	Version string
+	// Host is the address the inboxes listen on.
+	Host string
+	// WebURL is the web inbox's address, which w and o open.
+	WebURL  string
+	Inboxes []config.Inbox
+	Store   *store.Store
+	Hub     *events.Hub
+	Stats   *stats.Stats
+	// Theme and Icons name a theme from Themes and a set from IconSets.
+	Theme string
+	Icons string
+	// Open opens a link in the browser. Nil uses browser.Open.
+	Open func(ctx context.Context, link string) error
+}
+
+// Run draws the terminal UI until the user quits or ctx is done.
+func Run(ctx context.Context, options Options) error {
+	received, stop := options.Hub.Subscribe(1024)
+	defer stop()
+
+	_, err := tea.NewProgram(newModel(ctx, options, received), tea.WithContext(ctx)).Run()
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil || errors.Is(err, tea.ErrInterrupted) {
+		return nil
+	}
+
+	return err
+}
+
+// logSize is how many session lines the dashboard keeps.
+const logSize = 200
+
+// listLimit is how many messages an inbox tab lists.
+const listLimit = 500
+
+type model struct {
+	ctx      context.Context
+	options  Options
+	received <-chan events.Event
+
+	theme theme
+	dark  bool
+	icons icons
+
+	width, height int
+	// tab is 0 for the dashboard, or 1 + the inbox's index.
+	tab     int
+	inboxes []inbox
+	// log holds the newest session lines last.
+	log    []events.Event
+	snap   stats.Snapshot
+	counts map[string]store.Count
+	now    time.Time
+
+	help         bool
+	filtering    bool
+	filterText   string
+	confirmClear bool
+	// reading is the open message, or nil.
+	reading *store.Message
+	scroll  int
+	// notice is the last error or confirmation, shown in the footer.
+	notice string
+}
+
+// inbox is one inbox tab's list.
+type inbox struct {
+	config.Inbox
+	messages []store.Summary
+	cursor   int
+	filter   string
+}
+
+type (
+	eventMsg events.Event
+	tickMsg  time.Time
+	listMsg  struct {
+		index    int
+		messages []store.Summary
+		err      error
+	}
+	countsMsg struct {
+		counts map[string]store.Count
+		err    error
+	}
+	openedMsg struct {
+		message store.Message
+		err     error
+	}
+	// doneMsg reports an action that changes nothing on screen by itself.
+	doneMsg struct{ err error }
+)
+
+func newModel(ctx context.Context, options Options, received <-chan events.Event) model {
+	if options.Open == nil {
+		options.Open = browser.Open
+	}
+	m := model{
+		ctx: ctx, options: options, received: received,
+		theme: themeNamed(options.Theme), dark: true, icons: iconsNamed(options.Icons),
+		width: 80, height: 24, now: time.Now(),
+	}
+	for _, each := range options.Inboxes {
+		m.inboxes = append(m.inboxes, inbox{Inbox: each})
+	}
+	if options.Stats != nil {
+		m.snap = options.Stats.Snapshot()
+	}
+
+	return m
+}
+
+func (m model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.wait(), tick(), m.loadCounts()}
+	if m.theme.follows() {
+		cmds = append(cmds, tea.RequestBackgroundColor)
+	}
+	for i := range m.inboxes {
+		cmds = append(cmds, m.load(i))
+	}
+
+	return tea.Batch(cmds...)
+}
+
+func (m model) wait() tea.Cmd {
+	return func() tea.Msg {
+		e, ok := <-m.received
+		if !ok {
+			return nil
+		}
+
+		return eventMsg(e)
+	}
+}
+
+func tick() tea.Cmd {
+	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+func (m model) load(index int) tea.Cmd {
+	in := m.inboxes[index]
+
+	return func() tea.Msg {
+		messages, err := m.options.Store.List(m.ctx, in.Name, store.Filter{Search: in.filter, Limit: listLimit})
+		return listMsg{index: index, messages: messages, err: err}
+	}
+}
+
+func (m model) loadCounts() tea.Cmd {
+	return func() tea.Msg {
+		counts, err := m.options.Store.Counts(m.ctx)
+		return countsMsg{counts: counts, err: err}
+	}
+}
+
+func (m model) index(name string) int {
+	for i, in := range m.inboxes {
+		if in.Name == name {
+			return i
+		}
+	}
+
+	return -1
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+	case tea.BackgroundColorMsg:
+		m.dark = msg.IsDark()
+	case tickMsg:
+		m.now = time.Time(msg)
+		if m.options.Stats != nil {
+			m.snap = m.options.Stats.Snapshot()
+		}
+
+		return m, tick()
+	case eventMsg:
+		return m.record(events.Event(msg))
+	case listMsg:
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+			break
+		}
+		in := &m.inboxes[msg.index]
+		in.messages = msg.messages
+		in.cursor = min(in.cursor, max(len(in.messages)-1, 0))
+	case countsMsg:
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+			break
+		}
+		m.counts = msg.counts
+	case openedMsg:
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+			break
+		}
+		m.reading, m.scroll = &msg.message, 0
+		// Reading changes the unread marks and counts, which no event reports.
+		if i := m.index(msg.message.Inbox); i >= 0 {
+			return m, tea.Batch(m.load(i), m.loadCounts())
+		}
+	case doneMsg:
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+		}
+	case tea.KeyPressMsg:
+		return m.press(msg)
+	}
+
+	return m, nil
+}
+
+// record adds an event to the session log and refreshes what it changed.
+func (m model) record(e events.Event) (tea.Model, tea.Cmd) {
+	cmds := []tea.Cmd{m.wait(), m.loadCounts()}
+	if e.Kind == events.MessageReceived || e.Kind == events.SessionFailed {
+		m.log = append(m.log, e)
+		if len(m.log) > logSize {
+			m.log = m.log[len(m.log)-logSize:]
+		}
+	}
+	if m.options.Stats != nil {
+		m.snap = m.options.Stats.Snapshot()
+	}
+	if i := m.index(e.Inbox); i >= 0 && e.Kind != events.SessionFailed {
+		cmds = append(cmds, m.load(i))
+		gone := e.Kind == events.InboxCleared || e.Kind == events.MessageDeleted && m.reading != nil && m.reading.ID == e.MessageID
+		if gone && m.tab == i+1 {
+			m.reading = nil
+		}
+	}
+
+	return m, tea.Batch(cmds...)
+}
+
+func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	name := key.String()
+	if name == "ctrl+c" {
+		return m, tea.Quit
+	}
+	switch {
+	case m.help:
+		m.help = false
+		return m, nil
+	case m.filtering:
+		return m.typeFilter(key)
+	case m.confirmClear:
+		m.confirmClear = false
+		if name == "y" {
+			return m, m.clear()
+		}
+		m.notice = "Kept the inbox."
+		return m, nil
+	}
+
+	m.notice = ""
+	switch name {
+	case "q":
+		return m, tea.Quit
+	case "?":
+		m.help = true
+	case "w":
+		return m, m.open(m.options.WebURL)
+	case "tab", "right", "l":
+		m.switchTo((m.tab + 1) % (len(m.inboxes) + 1))
+	case "shift+tab", "left", "h":
+		m.switchTo((m.tab + len(m.inboxes)) % (len(m.inboxes) + 1))
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if n, _ := strconv.Atoi(name); n <= len(m.inboxes) {
+			m.switchTo(n)
+		}
+	case "0":
+		m.switchTo(0)
+	default:
+		if m.tab > 0 {
+			return m.pressInInbox(name)
+		}
+	}
+
+	return m, nil
+}
+
+func (m *model) switchTo(tab int) {
+	m.tab, m.reading, m.scroll = tab, nil, 0
+}
+
+func (m model) pressInInbox(name string) (tea.Model, tea.Cmd) {
+	in := &m.inboxes[m.tab-1]
+	if m.reading != nil {
+		switch name {
+		case "esc", "backspace", "enter":
+			m.reading = nil
+		case "j", "down":
+			m.scroll++
+		case "k", "up":
+			m.scroll = max(m.scroll-1, 0)
+		case "o":
+			return m, m.open(m.messageURL(m.reading.ID))
+		case "d":
+			id := m.reading.ID
+			m.reading = nil
+			return m, m.delete(id)
+		}
+
+		return m, nil
+	}
+
+	switch name {
+	case "j", "down":
+		in.cursor = min(in.cursor+1, max(len(in.messages)-1, 0))
+	case "k", "up":
+		in.cursor = max(in.cursor-1, 0)
+	case "g", "home":
+		in.cursor = 0
+	case "G", "end":
+		in.cursor = max(len(in.messages)-1, 0)
+	case "/":
+		m.filtering, m.filterText = true, in.filter
+	case "esc":
+		if in.filter != "" {
+			in.filter = ""
+			return m, m.load(m.tab - 1)
+		}
+	case "c":
+		if len(in.messages) > 0 || in.filter != "" {
+			m.confirmClear = true
+		}
+	}
+	if len(in.messages) == 0 {
+		return m, nil
+	}
+
+	selected := in.messages[in.cursor]
+	switch name {
+	case "enter":
+		return m, m.read(selected.ID)
+	case "o":
+		return m, m.open(m.messageURL(selected.ID))
+	case "d":
+		return m, m.delete(selected.ID)
+	}
+
+	return m, nil
+}
+
+func (m model) typeFilter(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		m.filtering = false
+	case "enter":
+		m.filtering = false
+		in := &m.inboxes[m.tab-1]
+		in.filter, in.cursor = m.filterText, 0
+		return m, m.load(m.tab - 1)
+	case "backspace":
+		runes := []rune(m.filterText)
+		m.filterText = string(runes[:max(len(runes)-1, 0)])
+	default:
+		m.filterText += key.Text
+	}
+
+	return m, nil
+}
+
+func (m model) messageURL(id int64) string {
+	return m.options.WebURL + "/inboxes/" + m.inboxes[m.tab-1].Slug() + "/messages/" + strconv.FormatInt(id, 10)
+}
+
+func (m model) open(link string) tea.Cmd {
+	return func() tea.Msg { return doneMsg{err: m.options.Open(m.ctx, link)} }
+}
+
+func (m model) read(id int64) tea.Cmd {
+	name := m.inboxes[m.tab-1].Name
+
+	return func() tea.Msg {
+		if err := m.options.Store.MarkRead(m.ctx, name, id); err != nil {
+			return openedMsg{err: err}
+		}
+		msg, err := m.options.Store.Get(m.ctx, name, id)
+
+		return openedMsg{message: msg, err: err}
+	}
+}
+
+// delete and clear publish events, which reload the lists.
+func (m model) delete(id int64) tea.Cmd {
+	name := m.inboxes[m.tab-1].Name
+
+	return func() tea.Msg { return doneMsg{err: ignoreMissing(m.options.Store.Delete(m.ctx, name, id))} }
+}
+
+func (m model) clear() tea.Cmd {
+	name := m.inboxes[m.tab-1].Name
+
+	return func() tea.Msg { return doneMsg{err: m.options.Store.Clear(m.ctx, name)} }
+}
+
+func ignoreMissing(err error) error {
+	if store.IsNotFound(err) {
+		return nil
+	}
+
+	return err
+}
