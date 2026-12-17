@@ -34,9 +34,10 @@ type counter struct {
 	stamps   [Minutes]int64
 }
 
-// Inbox is one inbox's counts, or the total across inboxes.
+// Inbox is one inbox's counts, or the total across inboxes, which has no
+// name.
 type Inbox struct {
-	Name     string `json:"name"`
+	Name     string `json:"name,omitempty"`
 	Received int    `json:"received"`
 	Failed   int    `json:"failed"`
 	LastHour int    `json:"last_hour"`
@@ -86,7 +87,9 @@ func (s *Stats) Watch(hub *events.Hub) (stop func()) {
 	}
 }
 
-// Record counts one event. Deletions don't change what was received.
+// Record counts one event at the time the clock tells, not the event's own,
+// so every count and the history agree on when it happened. Deletions don't
+// change what was received.
 func (s *Stats) Record(e events.Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,16 +98,11 @@ func (s *Stats) Record(e events.Event) {
 	if !ok {
 		return
 	}
-	at := e.At
-	if at.IsZero() {
-		at = s.now()
-	}
 	switch e.Kind {
 	case events.MessageReceived:
+		at := s.now()
 		c.received++
-		if at.After(c.last) {
-			c.last = at
-		}
+		c.last = at
 		minute := at.Unix() / 60
 		slot := minute % Minutes
 		if c.stamps[slot] != minute {
@@ -122,7 +120,7 @@ func (s *Stats) Snapshot() Snapshot {
 	defer s.mu.Unlock()
 
 	current := s.now().Unix() / 60
-	snap := Snapshot{Total: Inbox{Name: "All inboxes", PerMinute: make([]int, Minutes)}}
+	snap := Snapshot{Total: Inbox{PerMinute: make([]int, Minutes)}}
 	for _, name := range s.order {
 		inbox := s.inboxes[name].inbox(name, current)
 		snap.Inboxes = append(snap.Inboxes, inbox)

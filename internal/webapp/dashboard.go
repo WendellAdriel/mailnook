@@ -26,6 +26,8 @@ type card struct {
 	Unread int
 	Bytes  int
 	Bars   []bar
+	// Peak is the busiest minute's count, which a full bar stands for.
+	Peak int
 }
 
 // bar is one minute of a card's chart.
@@ -44,10 +46,17 @@ func (s *server) showDashboard(r *web.Request) *web.Response {
 	}
 	snap := s.stats.Snapshot()
 
+	byName := make(map[string]stats.Inbox, len(snap.Inboxes))
+	for _, inbox := range snap.Inboxes {
+		byName[inbox.Name] = inbox
+	}
+
 	d := dashboard{nav: s.nav(counts, ""), Total: newCard(snap.Total, store.Count{})}
-	for i, inbox := range s.inboxes {
+	d.Total.Name = "All inboxes"
+	for _, inbox := range s.inboxes {
 		count := counts[inbox.Name]
-		c := newCard(snap.Inboxes[i], count)
+		c := newCard(byName[inbox.Name], count)
+		c.Name = inbox.Name
 		c.Slug, c.Port = inbox.Slug(), inbox.Port
 		d.Inboxes = append(d.Inboxes, c)
 		d.Total.Stored += count.Total
@@ -60,14 +69,13 @@ func (s *server) showDashboard(r *web.Request) *web.Response {
 
 func newCard(inbox stats.Inbox, count store.Count) card {
 	c := card{Inbox: inbox, Stored: count.Total, Unread: count.Unread, Bytes: count.Bytes, Bars: make([]bar, len(inbox.PerMinute))}
-	busiest := 0
 	for _, n := range inbox.PerMinute {
-		busiest = max(busiest, n)
+		c.Peak = max(c.Peak, n)
 	}
 	for i, n := range inbox.PerMinute {
 		c.Bars[i] = bar{Count: n, Ago: len(inbox.PerMinute) - 1 - i}
-		if busiest > 0 {
-			c.Bars[i].Height = n * 100 / busiest
+		if c.Peak > 0 {
+			c.Bars[i].Height = n * 100 / c.Peak
 		}
 	}
 
