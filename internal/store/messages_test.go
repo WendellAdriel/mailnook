@@ -133,8 +133,8 @@ func TestListFiltersAndDeleteClearAndMarkRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts, err := s.Counts(t.Context())
-	if err != nil || counts["Shop"] != (store.Count{Total: 2, Unread: 1}) {
-		t.Errorf("counts = %v, %v; want 2 total, 1 unread", counts, err)
+	if err != nil || counts["Shop"] != (store.Count{Total: 2, Unread: 1, Bytes: len(raw("Invoice 42")) + len(raw("Welcome"))}) {
+		t.Errorf("counts = %v, %v; want 2 total, 1 unread and both sizes", counts, err)
 	}
 
 	if err := s.Delete(t.Context(), "Shop", first); err != nil {

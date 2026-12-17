@@ -89,10 +89,11 @@ type Filter struct {
 	Limit int
 }
 
-// Count is an inbox's number of messages.
+// Count is an inbox's number of messages and the bytes they take.
 type Count struct {
 	Total  int `json:"total"`
 	Unread int `json:"unread"`
+	Bytes  int `json:"bytes"`
 }
 
 // ErrNotFound reports a message or attachment that isn't in the inbox.
@@ -292,18 +293,18 @@ func (s *Store) Clear(ctx context.Context, inbox string) error {
 // Counts returns every inbox's message counts, by inbox name.
 func (s *Store) Counts(ctx context.Context) (map[string]Count, error) {
 	type count struct {
-		Inbox  string
-		Total  int
-		Unread int
+		Inbox string
+		Count
 	}
 	rows, err := db.Select[count](s.conn.Context(ctx),
-		"select inbox, count(*) as total, coalesce(sum(case when read then 0 else 1 end), 0) as unread from messages group by inbox")
+		`select inbox, count(*) as total, coalesce(sum(case when read then 0 else 1 end), 0) as unread,
+		coalesce(sum(size), 0) as bytes from messages group by inbox`)
 	if err != nil {
 		return nil, fmt.Errorf("store: counting messages: %w", err)
 	}
 	out := make(map[string]Count, len(rows))
 	for _, r := range rows {
-		out[r.Inbox] = Count{Total: r.Total, Unread: r.Unread}
+		out[r.Inbox] = r.Count
 	}
 
 	return out, nil
