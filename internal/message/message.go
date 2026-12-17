@@ -138,19 +138,20 @@ func hidden(envelope []string, named []Address) []Address {
 // headers returns the top-level headers as written, unfolded, in order.
 func headers(raw []byte) []Header {
 	var out []Header
-	for line := range strings.Lines(string(raw)) {
-		line = strings.TrimRight(line, "\r\n")
+	// Only the header lines become strings, not the whole message.
+	for line := range bytes.Lines(raw) {
+		line = bytes.TrimRight(line, "\r\n")
 		switch {
-		case line == "":
+		case len(line) == 0:
 			return out
 		case (line[0] == ' ' || line[0] == '\t') && len(out) > 0:
-			out[len(out)-1].Value += " " + strings.TrimSpace(line)
+			out[len(out)-1].Value += " " + string(bytes.TrimSpace(line))
 		default:
-			name, value, ok := strings.Cut(line, ":")
+			name, value, ok := bytes.Cut(line, []byte(":"))
 			if !ok {
 				return out
 			}
-			out = append(out, Header{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value)})
+			out = append(out, Header{Name: string(bytes.TrimSpace(name)), Value: string(bytes.TrimSpace(value))})
 		}
 	}
 
