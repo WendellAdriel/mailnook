@@ -24,7 +24,9 @@ func Open(ctx context.Context, folder string) (*db.DB, error) {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return nil, fmt.Errorf("store: creating the storage folder %s: %w", folder, err)
 		}
-		url = "sqlite://" + filepath.ToSlash(filepath.Join(folder, FileName))
+		// With WAL, a normal sync can't corrupt the file: a power cut loses at
+		// most the last few messages, and saves no longer wait on the disk.
+		url = "sqlite://" + filepath.ToSlash(filepath.Join(folder, FileName)) + "?_pragma=synchronous(normal)"
 	}
 
 	conn, err := db.Open(db.Config{URL: url, Name: "mailnook"}, sqlite.Driver)
