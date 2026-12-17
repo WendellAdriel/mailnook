@@ -24,7 +24,7 @@
             <form class="search" method="GET" action="/inboxes/{{$inbox.Slug}}" role="search">
                 <input type="search" name="q" value="{{$search}}" placeholder="Search from, to, subject" aria-label="Search messages">
             </form>
-            <form method="POST" action="/inboxes/{{$inbox.Slug}}/clear" data-confirm="Delete every message in {{$inbox.Name}}?">
+            <form method="POST" action="/inboxes/{{$inbox.Slug}}/clear" id="clear" data-live data-confirm="Delete every message in {{$inbox.Name}}?">
                 {{csrfField}}
                 <button type="submit" class="button ghost" {{if not $inbox.Total}}disabled{{end}}>Clear inbox</button>
             </form>
