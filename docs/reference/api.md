@@ -136,7 +136,7 @@ The wait matches mail that was already in the inbox too, so clear the inbox befo
 
 ## Deliver a message
 
-`POST /api/inboxes/{inbox}/messages` stores a raw message, for apps that can't speak SMTP, such as [Laravel Go](/getting-started/quick-start#laravel-go). Send the whole message, headers and body, with the `message/rfc822` content type:
+`POST /api/inboxes/{inbox}/messages` stores a raw message, for apps that can't speak SMTP. Send the whole message, headers and body, with the `message/rfc822` content type:
 
 ```shell
 curl -X POST \
