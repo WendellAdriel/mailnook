@@ -40,7 +40,7 @@ const (
 var ErrNoBackup = errors.New("there is no backup to roll back to: Mailnook keeps one each time mailnook update replaces it")
 
 // ErrDevelopmentBuild is an update of a binary that isn't a release.
-var ErrDevelopmentBuild = errors.New("this is a development build, so it can't update itself: install a release first")
+var ErrDevelopmentBuild = errors.New("this is a development build, so the terminal UI doesn't update it: run mailnook update")
 
 // Updater finds, downloads and installs Mailnook's releases.
 type Updater struct {
@@ -172,8 +172,9 @@ func (u *Updater) Check(ctx context.Context, current string) (string, error) {
 }
 
 // Install replaces the target with r's binary once it matches checksums.txt,
-// copying the target to a backup of current first. It reports whether the
-// backup was written: an update goes on without one.
+// copying the target to a backup of current first. Only that backup is kept,
+// so --rollback undoes the last update. It reports whether the backup was
+// written: an update goes on without one.
 func (u *Updater) Install(ctx context.Context, r Release, current string) (backedUp bool, err error) {
 	if err := u.CheckWritable(); err != nil {
 		return false, err
@@ -187,12 +188,21 @@ func (u *Updater) Install(ctx context.Context, r Release, current string) (backe
 	if release.ValidVersion(current) {
 		backedUp = copyFile(u.Target, u.Backup(current)) == nil
 	}
+	if err := u.replace(staged); err != nil {
+		return backedUp, err
+	}
+	for _, version := range u.Backups() {
+		if !backedUp || version != current {
+			_ = os.Remove(u.Backup(version))
+		}
+	}
 
-	return backedUp, u.replace(staged)
+	return backedUp, nil
 }
 
-// Rollback puts the newest backup in place of the target, once its release's
-// checksums.txt confirms it, and returns its version. The backup is used up.
+// Rollback puts the backup the last update made in place of the target, once
+// its release's checksums.txt confirms it, and returns its version. The
+// backup is used up.
 func (u *Updater) Rollback(ctx context.Context) (string, error) {
 	backups := u.Backups()
 	if len(backups) == 0 {
@@ -226,8 +236,10 @@ func (u *Updater) Rollback(ctx context.Context) (string, error) {
 	if err := u.replace(staged); err != nil {
 		return version, err
 	}
+	// The rollback is done; a backup left behind is only wasted space.
+	_ = os.Remove(backup)
 
-	return version, os.Remove(backup)
+	return version, nil
 }
 
 // Backup is where the binary of version goes before an update replaces it.
@@ -498,8 +510,13 @@ func (u *Updater) Run(ctx context.Context, w io.Writer, current string, opts Opt
 	if !ok {
 		return fmt.Errorf("there is no %s release yet", channel)
 	}
-	if next.Tag == current {
-		_, err := fmt.Fprintf(w, "Mailnook %s is the latest %s release.\n", current, channel)
+	switch {
+	case next.Tag == current && opts.Version != "":
+		_, err := fmt.Fprintf(w, "Mailnook %s is already installed.\n", current)
+		return err
+	case opts.Version == "" && release.ValidVersion(current) && release.Compare(next.Tag, current) <= 0:
+		// Only an explicit version goes back to an older release.
+		_, err := fmt.Fprintf(w, "Mailnook %s is up to date on the %s channel.\n", current, channel)
 		return err
 	}
 
@@ -511,7 +528,8 @@ func (u *Updater) Run(ctx context.Context, w io.Writer, current string, opts Opt
 		return err
 	}
 	if !backedUp {
-		return nil
+		_, err = fmt.Fprintln(w, "This was a development build, so there is no backup to roll back to.")
+		return err
 	}
 	_, err = fmt.Fprintln(w, "Roll back with: mailnook update --rollback")
 	return err
@@ -542,16 +560,22 @@ func (u *Updater) Update(ctx context.Context, current string) (string, error) {
 const checkEvery = 24 * time.Hour
 
 type lastCheck struct {
-	At     time.Time `json:"at"`
-	Latest string    `json:"latest"`
+	At      time.Time `json:"at"`
+	Channel string    `json:"channel"`
+	Latest  string    `json:"latest"`
 }
 
 // CheckDaily is Check, asking GitHub at most once a day: in between it
-// answers with what the last check found.
+// answers with what the last check on the same channel found. A check stamped
+// in the future, after the clock moved back, counts as stale.
 func (u *Updater) CheckDaily(ctx context.Context, current string, now time.Time) (string, error) {
 	path := filepath.Join(u.Dir, "last-check.json")
+	channel := u.Channel()
 	var last lastCheck
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &last) == nil && now.Sub(last.At) < checkEvery { //nolint:gosec // Mailnook's own settings.
+	data, err := os.ReadFile(path) //nolint:gosec // Mailnook's own settings.
+	fresh := err == nil && json.Unmarshal(data, &last) == nil && last.Channel == channel &&
+		!now.Before(last.At) && now.Sub(last.At) < checkEvery
+	if fresh {
 		if release.ValidVersion(current) && release.ValidVersion(last.Latest) && release.Compare(last.Latest, current) > 0 {
 			return last.Latest, nil
 		}
@@ -562,12 +586,12 @@ func (u *Updater) CheckDaily(ctx context.Context, current string, now time.Time)
 	if err != nil {
 		return "", err
 	}
-	data, _ := json.Marshal(lastCheck{At: now, Latest: latest})
-	if err := os.MkdirAll(u.Dir, 0o750); err != nil {
-		return latest, err
+	// A cache that can't be written only means asking again next time.
+	if data, err := json.Marshal(lastCheck{At: now, Channel: channel, Latest: latest}); err == nil && os.MkdirAll(u.Dir, 0o750) == nil {
+		_ = os.WriteFile(path, data, 0o600)
 	}
 
-	return latest, os.WriteFile(path, data, 0o600)
+	return latest, nil
 }
 
 // NewNotes returns current's release notes the first time a release runs

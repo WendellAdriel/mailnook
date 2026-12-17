@@ -211,7 +211,7 @@ func TestRunInstallsTheRequestedReleaseAndStoresTheChannel(t *testing.T) {
 		t.Errorf("after --preview the binary is %q on %s, want three on preview", got, u.Channel())
 	}
 
-	want := "Mailnook v0.2.0 is the latest stable release.\n" +
+	want := "Mailnook v0.2.0 is up to date on the stable channel.\n" +
 		"Updated Mailnook v0.2.0 → v0.1.0.\nRoll back with: mailnook update --rollback\n" +
 		"Updated Mailnook v0.1.0 → v0.3.0-rc.1.\nRoll back with: mailnook update --rollback\n"
 	if out.String() != want {
@@ -258,5 +258,67 @@ func TestNewNotesShowOnceAfterAnUpdate(t *testing.T) {
 	}
 	if notes := u.NewNotes("dev"); notes != "" {
 		t.Error("a development build shows notes")
+	}
+}
+
+func TestRollbackUndoesTheLastUpdateAndKeepsOneBackup(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.3.0": false}, map[string]string{"v0.1.0": "one", "v0.3.0": "three"})
+	u := newUpdater(t, g, "three")
+	var out strings.Builder
+
+	if err := u.Run(t.Context(), &out, "v0.3.0", update.Options{Version: "v0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(t.Context(), &out, "v0.1.0", update.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if backups := u.Backups(); len(backups) != 1 || backups[0] != "v0.1.0" {
+		t.Fatalf("after two updates the backups are %v, want only v0.1.0", backups)
+	}
+	if version, err := u.Rollback(t.Context()); err != nil || version != "v0.1.0" || installed(t, u) != "one" {
+		t.Errorf("Rollback = %q, %v with %q installed; want v0.1.0 with one", version, err, installed(t, u))
+	}
+}
+
+func TestRunWithoutAVersionNeverDowngrades(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.2.0-rc.1": true}, map[string]string{"v0.1.0": "one", "v0.2.0-rc.1": "two"})
+	u := newUpdater(t, g, "two")
+	var out strings.Builder
+
+	if err := u.Run(t.Context(), &out, "v0.2.0-rc.1", update.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := installed(t, u); got != "two" || out.String() != "Mailnook v0.2.0-rc.1 is up to date on the stable channel.\n" {
+		t.Errorf("Run on a newer preview installed %q and printed %q", got, out.String())
+	}
+}
+
+func TestCheckDailyAsksAgainAfterAClockSkewOrChannelChange(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.2.0": false, "v0.3.0-rc.1": true}, nil)
+	u := newUpdater(t, g, "")
+	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+
+	if got, _ := u.CheckDaily(t.Context(), "v0.2.0", now.Add(48*time.Hour)); got != "" {
+		t.Fatalf("CheckDaily = %q, want nothing on stable", got)
+	}
+	if got, err := u.CheckDaily(t.Context(), "v0.2.0", now); err != nil || got != "" {
+		t.Errorf("after the clock moved back CheckDaily = %q, %v", got, err)
+	}
+	if err := u.SetChannel(update.Preview); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := u.CheckDaily(t.Context(), "v0.2.0", now.Add(time.Minute)); err != nil || got != "v0.3.0-rc.1" {
+		t.Errorf("after switching to preview CheckDaily = %q, %v; want v0.3.0-rc.1", got, err)
+	}
+}
+
+func TestCheckDailyStillAnswersWhenItCannotCache(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.2.0": false}, nil)
+	u := newUpdater(t, g, "")
+	if err := os.WriteFile(u.Dir, nil, 0o600); err != nil { // A file where the folder should be.
+		t.Fatal(err)
+	}
+	if got, err := u.CheckDaily(t.Context(), "v0.1.0", time.Now()); err != nil || got != "v0.2.0" {
+		t.Errorf("CheckDaily = %q, %v; want v0.2.0 and no error", got, err)
 	}
 }
