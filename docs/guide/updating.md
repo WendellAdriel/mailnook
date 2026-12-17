@@ -4,7 +4,6 @@
 - [Channels](#channels)
 - [Install a specific version](#install-a-specific-version)
 - [Roll back](#roll-back)
-- [Homebrew](#homebrew)
 
 ## Update to the newest release
 
@@ -46,11 +45,3 @@ mailnook update --rollback
 ```
 
 Mailnook checks the backup against its release's `checksums.txt` before it restores it, so a backup that changed since is refused.
-
-## Homebrew
-
-A Mailnook that Homebrew installed is managed by Homebrew. `mailnook update` refuses to replace it and tells you to run:
-
-```shell
-brew upgrade mailnook
-```
