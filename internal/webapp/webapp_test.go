@@ -12,6 +12,7 @@ import (
 	"github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/events"
 	"github.com/WendellAdriel/mailnook/internal/message"
+	"github.com/WendellAdriel/mailnook/internal/stats"
 	"github.com/WendellAdriel/mailnook/internal/store"
 	"github.com/WendellAdriel/mailnook/internal/webapp"
 )
@@ -75,7 +76,9 @@ func newApp(t *testing.T) (*laravel.App, *store.Store) {
 		t.Fatal(err)
 	}
 	inboxes := []config.Inbox{{Name: "Shop", Port: 2525, MaxMessages: 10}, {Name: "Admin", Port: 2526, MaxMessages: 10}}
-	app, err := webapp.New(webapp.Options{Host: "127.0.0.1", Port: 9025, Inboxes: inboxes, Store: messages, Hub: hub})
+	counts := stats.New([]string{"Shop", "Admin"}, nil)
+	t.Cleanup(counts.Watch(hub))
+	app, err := webapp.New(webapp.Options{Host: "127.0.0.1", Port: 9025, Inboxes: inboxes, Store: messages, Hub: hub, Stats: counts})
 	if err != nil {
 		t.Fatal(err)
 	}

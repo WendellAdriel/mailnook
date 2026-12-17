@@ -18,9 +18,18 @@ import (
 // listLimit is how many messages an inbox page lists.
 const listLimit = 200
 
+// nav is the tab bar every page shows: the dashboard, then each inbox.
+type nav struct {
+	Tabs []tab
+	// Dashboard reports whether the dashboard is the open tab.
+	Dashboard bool
+	// Unread counts unread mail across every inbox, for the page title.
+	Unread int
+}
+
 // page is what the inbox view shows.
 type page struct {
-	Tabs     []tab
+	nav
 	Inbox    tab
 	Search   string
 	Messages []store.Summary
@@ -29,8 +38,6 @@ type page struct {
 	// RemoteContent reports whether the open message's HTML loads images
 	// or styles from the internet, which the view blocks until asked.
 	RemoteContent bool
-	// Unread counts unread mail across every inbox, for the page title.
-	Unread int
 }
 
 // tab is one inbox in the tab bar.
@@ -41,6 +48,19 @@ type tab struct {
 	Total  int
 	Unread int
 	Active bool
+}
+
+// nav builds the tab bar with the inbox named active open, or the dashboard
+// when active is empty.
+func (s *server) nav(counts map[string]store.Count, active string) nav {
+	n := nav{Dashboard: active == ""}
+	for _, inbox := range s.inboxes {
+		count := counts[inbox.Name]
+		n.Tabs = append(n.Tabs, tab{Name: inbox.Name, Slug: inbox.Slug(), Port: inbox.Port, Total: count.Total, Unread: count.Unread, Active: inbox.Name == active})
+		n.Unread += count.Unread
+	}
+
+	return n
 }
 
 func (s *server) showInbox(r *web.Request) *web.Response {
@@ -79,15 +99,11 @@ func (s *server) render(r *web.Request, inbox settings.Inbox, msg *store.Message
 		return web.Fail(err)
 	}
 
-	p := page{Search: search, Messages: messages, Message: msg}
-	for _, each := range s.inboxes {
-		count := counts[each.Name]
-		t := tab{Name: each.Name, Slug: each.Slug(), Port: each.Port, Total: count.Total, Unread: count.Unread, Active: each.Name == inbox.Name}
+	p := page{nav: s.nav(counts, inbox.Name), Search: search, Messages: messages, Message: msg}
+	for _, t := range p.Tabs {
 		if t.Active {
 			p.Inbox = t
 		}
-		p.Tabs = append(p.Tabs, t)
-		p.Unread += count.Unread
 	}
 	if msg != nil {
 		p.RemoteContent = remoteContent.MatchString(msg.HTML)

@@ -14,7 +14,18 @@
             <img src="{{vendorAsset "mailnook" "favicon.svg"}}" alt="" width="24" height="24">
             <span>mailnook</span>
         </a>
-        {{block "tabs" .}}{{end}}
+        <nav class="tabs" id="tabs" data-live>
+            <a href="/" class="tab{{if .Dashboard}} active{{end}}"{{if .Dashboard}} aria-current="page"{{end}}>
+                <span class="tab-name">Dashboard</span>
+            </a>
+            {{range .Tabs}}
+            <a href="/inboxes/{{.Slug}}" class="tab{{if .Active}} active{{end}}"{{if .Active}} aria-current="page"{{end}}>
+                <span class="tab-name">{{.Name}}</span>
+                <span class="tab-port">:{{.Port}}</span>
+                {{if .Unread}}<span class="badge" title="{{.Unread}} unread">{{.Unread}}</span>{{end}}
+            </a>
+            {{end}}
+        </nav>
     </header>
     <main>
         {{block "content" .}}{{end}}

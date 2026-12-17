@@ -13,6 +13,7 @@ import (
 
 	settings "github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/events"
+	"github.com/WendellAdriel/mailnook/internal/stats"
 	"github.com/WendellAdriel/mailnook/internal/store"
 )
 
@@ -23,6 +24,7 @@ const maxMessageSize = 25 << 20
 type server struct {
 	store   *store.Store
 	hub     *events.Hub
+	stats   *stats.Stats
 	inboxes []settings.Inbox
 }
 
@@ -30,9 +32,7 @@ func (s *server) webRoutes(route *routing.Router, _ *config.Config) {
 	assets, _ := fs.Sub(resources, "assets")
 	route.Assets("mailnook", assets)
 
-	route.Get("/", func(*web.Request) *web.Response {
-		return web.Redirect("/inboxes/" + s.inboxes[0].Slug())
-	})
+	route.Get("/", s.showDashboard)
 	route.Get("/live", s.live)
 	route.Prefix("/inboxes/{inbox}").Group(func(route *routing.Router) {
 		route.Get("/", s.showInbox)
@@ -48,6 +48,7 @@ func (s *server) webRoutes(route *routing.Router, _ *config.Config) {
 
 func (s *server) apiRoutes(route *routing.Router, _ *config.Config) {
 	route.Get("/inboxes", s.listInboxes)
+	route.Get("/stats", s.showStats)
 	route.Prefix("/inboxes/{inbox}").Group(func(route *routing.Router) {
 		route.Get("/messages", s.listMessages)
 		route.Delete("/messages", s.clearMessages)

@@ -1,8 +1,14 @@
-// Mailnook's web inbox: message views, confirmations, local times and live
-// updates over server-sent events. The page works without it.
+// Mailnook's web inbox and dashboard: message views, confirmations, local
+// times and live updates over server-sent events. The pages work without it.
 (() => {
     const inbox = document.querySelector(".inbox");
-    if (!inbox) return;
+
+    const ago = (at) => {
+        const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
+        if (seconds < 60) return `${seconds}s ago`;
+        if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+        return at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    };
 
     const localTimes = (root) => {
         for (const time of root.querySelectorAll("time[datetime]")) {
@@ -10,9 +16,11 @@
             time.title = at.toLocaleString();
             time.textContent = time.hasAttribute("data-full")
                 ? at.toLocaleString()
-                : at.toDateString() === new Date().toDateString()
-                    ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-                    : at.toLocaleDateString([], { month: "short", day: "numeric" });
+                : time.hasAttribute("data-ago")
+                    ? ago(at)
+                    : at.toDateString() === new Date().toDateString()
+                        ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                        : at.toLocaleDateString([], { month: "short", day: "numeric" });
         }
     };
 
@@ -65,15 +73,15 @@
 
     localTimes(document);
 
-    // A change to this inbox reloads the page's live parts; a change to
-    // another inbox only moves the counts in the tabs and the title.
+    // Any change reloads the page's live parts: the tabs, the title, and the
+    // list or the dashboard.
     let pending;
     const refresh = () => {
         clearTimeout(pending);
         pending = setTimeout(async () => {
             const res = await fetch(location.href, { headers: { Accept: "text/html" } });
             if (!res.ok) {
-                location.assign(inbox.dataset.url);
+                location.assign(inbox ? inbox.dataset.url : "/");
                 return;
             }
             const next = new DOMParser().parseFromString(await res.text(), "text/html");
@@ -87,10 +95,10 @@
     };
 
     const live = new EventSource("/live");
-    for (const kind of ["message.received", "message.deleted", "inbox.cleared"]) {
+    for (const kind of ["message.received", "message.deleted", "inbox.cleared", "session.failed"]) {
         live.addEventListener(kind, (event) => {
             const change = JSON.parse(event.data);
-            const open = change.inbox === inbox.dataset.inbox && inbox.dataset.open !== "0" &&
+            const open = inbox && change.inbox === inbox.dataset.inbox && inbox.dataset.open !== "0" &&
                 (kind === "inbox.cleared" || String(change.message_id) === inbox.dataset.open);
             if (open && kind !== "message.received") {
                 location.assign(inbox.dataset.url);
@@ -98,5 +106,11 @@
             }
             refresh();
         });
+    }
+
+    // The dashboard's charts move each minute and its times age each second.
+    if (document.querySelector(".dashboard")) {
+        setInterval(() => localTimes(document), 1000);
+        setInterval(refresh, 30000);
     }
 })();

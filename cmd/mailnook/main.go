@@ -14,6 +14,7 @@ import (
 	"github.com/WendellAdriel/mailnook/internal/cli"
 	"github.com/WendellAdriel/mailnook/internal/events"
 	"github.com/WendellAdriel/mailnook/internal/smtpd"
+	"github.com/WendellAdriel/mailnook/internal/stats"
 	"github.com/WendellAdriel/mailnook/internal/store"
 	"github.com/WendellAdriel/mailnook/internal/webapp"
 )
@@ -37,7 +38,14 @@ func start(ctx context.Context, settings cli.Settings) error {
 		return err
 	}
 
-	app, err := webapp.New(webapp.Options{Host: cfg.Host, Port: cfg.Web.Port, Inboxes: cfg.Inboxes, Store: messages, Hub: hub})
+	names := make([]string, len(cfg.Inboxes))
+	for i, inbox := range cfg.Inboxes {
+		names[i] = inbox.Name
+	}
+	counts := stats.New(names, nil)
+	defer counts.Watch(hub)()
+
+	app, err := webapp.New(webapp.Options{Host: cfg.Host, Port: cfg.Web.Port, Inboxes: cfg.Inboxes, Store: messages, Hub: hub, Stats: counts})
 	if err != nil {
 		return errors.Join(err, messages.Close())
 	}

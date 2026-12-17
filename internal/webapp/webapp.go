@@ -23,6 +23,7 @@ import (
 
 	settings "github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/events"
+	"github.com/WendellAdriel/mailnook/internal/stats"
 	"github.com/WendellAdriel/mailnook/internal/store"
 )
 
@@ -46,6 +47,8 @@ type Options struct {
 	Store *store.Store
 	// Hub streams new mail and deletions to open browsers.
 	Hub *events.Hub
+	// Stats feeds the dashboard and must count Inboxes, in the same order.
+	Stats *stats.Stats
 	// Logger receives the framework's logs. Nil discards them, so nothing
 	// writes over the terminal UI.
 	Logger *slog.Logger
@@ -86,7 +89,7 @@ func New(options Options) (*laravel.App, error) {
 	}
 
 	views, _ := fs.Sub(resources, "views")
-	s := &server{store: options.Store, hub: options.Hub, inboxes: options.Inboxes}
+	s := &server{store: options.Store, hub: options.Hub, stats: options.Stats, inboxes: options.Inboxes}
 	app, err := laravel.New(laravel.Options{
 		Config: cfg,
 		Env:    env,
