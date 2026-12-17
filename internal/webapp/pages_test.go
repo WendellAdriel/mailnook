@@ -10,7 +10,7 @@ import (
 const richMessage = "From: Shop <shop@example.com>\r\nTo: ana@example.com\r\nSubject: Shipped\r\nMIME-Version: 1.0\r\n" +
 	"Content-Type: multipart/related; boundary=b\r\n\r\n" +
 	"--b\r\nContent-Type: text/html\r\n\r\n" +
-	`<img src="cid:logo@shop"><img src="https://tracker.example/p.gif"><iframe src="cid:page@shop"></iframe><script>alert(1)</script>` + "\r\n" +
+	`<img src="cid:logo@shop"><img src="https://tracker.example/p.gif"><iframe src="cid:page@shop"></iframe><script>alert(1)</script><p>Logo: cid:logo@shop</p>` + "\r\n" +
 	"--b\r\nContent-Type: image/png\r\nContent-ID: <logo@shop>\r\nContent-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n" +
 	"--b\r\nContent-Type: text/html\r\nContent-ID: <page@shop>\r\n\r\n<script>alert(2)</script>\r\n" +
 	"--b--\r\n"
@@ -36,6 +36,9 @@ func TestMessageHTMLRunsNoScriptAndLoadsRemoteImagesOnlyWhenAsked(t *testing.T) 
 	body := res.Body.String()
 	if !strings.Contains(body, `<img src="data:image/png;base64,aGVsbG8=">`) {
 		t.Errorf("the inline image wasn't embedded:\n%s", body)
+	}
+	if !strings.Contains(body, "<p>Logo: cid:logo@shop</p>") {
+		t.Errorf("a cid: link in the text was rewritten:\n%s", body)
 	}
 	if !strings.Contains(body, `src="cid:page@shop"`) {
 		t.Errorf("an inline part that isn't an image was embedded:\n%s", body)

@@ -124,8 +124,9 @@ func (s *server) clearInbox(r *web.Request) *web.Response {
 // internet.
 var remoteImage = regexp.MustCompile(`(?i)(?:\b(?:src|background|srcset)\s*=\s*["']?\s*|url\(\s*["']?\s*)(?:https?:)?//`)
 
-// cid finds the cid: links that point at a message's inline parts.
-var cid = regexp.MustCompile(`(?i)cid:([^"'\s)>]+)`)
+// cid finds the cid: links in attributes and CSS that point at a message's
+// inline parts, leaving the same words in the text alone.
+var cid = regexp.MustCompile(`(?i)(["'(=]\s*)cid:([^"'\s)>]+)`)
 
 // imageType matches the content types an inline part may be embedded as.
 var imageType = regexp.MustCompile(`^image/[a-z0-9.+-]+$`)
@@ -170,17 +171,27 @@ func (s *server) inline(r *web.Request, inbox settings.Inbox, msg store.Message)
 		return msg.HTML
 	}
 
+	// An image the HTML shows twice is read and encoded once.
+	embedded := map[int64]string{}
 	return cid.ReplaceAllStringFunc(msg.HTML, func(link string) string {
-		id, ok := parts[strings.ToLower(cid.FindStringSubmatch(link)[1])]
+		match := cid.FindStringSubmatch(link)
+		id, ok := parts[strings.ToLower(match[2])]
 		if !ok {
 			return link
 		}
-		a, err := s.store.Attachment(r, inbox.Name, msg.ID, id)
-		if err != nil || !imageType.MatchString(a.ContentType) {
+		data, seen := embedded[id]
+		if !seen {
+			a, err := s.store.Attachment(r, inbox.Name, msg.ID, id)
+			if err == nil && imageType.MatchString(a.ContentType) {
+				data = "data:" + a.ContentType + ";base64," + base64.StdEncoding.EncodeToString(a.Content)
+			}
+			embedded[id] = data
+		}
+		if data == "" {
 			return link
 		}
 
-		return "data:" + a.ContentType + ";base64," + base64.StdEncoding.EncodeToString(a.Content)
+		return match[1] + data
 	})
 }
 
