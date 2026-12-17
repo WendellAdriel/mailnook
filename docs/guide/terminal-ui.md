@@ -9,7 +9,7 @@
 
 When `mailnook` runs in a terminal, it draws a live view of every inbox. The header shows the version, the web inbox's address and a tab per inbox with its port and unread count.
 
-The **Dashboard** tab has the same counts as the web dashboard and a log of every SMTP session across inboxes: time, inbox, sender, recipients, subject, size and result. Each inbox tab lists its messages, and **Enter** opens one to read its text body and headers.
+The **Dashboard** tab has the same counts as the web dashboard and a log of every SMTP session across inboxes: time, inbox, sender, recipients, subject, size and result. Each inbox tab lists its messages, and **Enter** opens one to read its sender, recipients, date and text body.
 
 Without a terminal, in CI, or with `--no-tui`, Mailnook prints the same events as plain lines instead. See [Output without a terminal](/guide/cli#output-without-a-terminal).
 

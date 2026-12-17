@@ -57,7 +57,7 @@ Mailnook checks the whole file at start and reports every problem with its file,
 
 ```text
 mailnook: mailnook.yaml:2: web.port: "nope" isn't a number
-mailnook: mailnook.yaml:4: inboxes[1].name: A and a share the web address /inboxes/a: rename one
+mailnook.yaml:4: inboxes[1].name: A and a share the web address /inboxes/a: rename one
 ```
 
 Inbox names and ports must be unique. Two names that differ only in case or punctuation are refused too, since they would share one web address. Unknown keys are refused, so a misspelled key fails instead of being ignored.

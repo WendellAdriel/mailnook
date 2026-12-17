@@ -52,7 +52,7 @@ curl http://127.0.0.1:9025/api/inboxes
 }
 ```
 
-`failed` counts the sessions the inbox refused. `last` is `null` until the first message arrives. `per_minute` has 60 counts, oldest first, and ends with the current minute; the example shortens it.
+`failed` counts the sessions the inbox refused. `last` is `null` until the first message arrives. `per_minute` has 60 counts, oldest first, and ends with the current minute. The example shortens it.
 
 The counts start at zero each time Mailnook starts, even when it keeps mail on disk.
 
@@ -110,7 +110,7 @@ curl "http://127.0.0.1:9025/api/inboxes/inbox-1/messages?search=order&limit=10"
 }
 ```
 
-The example leaves out the summary fields that [List messages](#list-messages) shows. An inline part also has a `content_id`. Reading a message through the API doesn't mark it as read; opening it in the web inbox does.
+The example leaves out the summary fields that [List messages](#list-messages) shows. An inline part also has a `content_id`. Reading a message through the API doesn't mark it as read. Opening it in the web inbox or the terminal UI does.
 
 ## Wait for a message
 
@@ -166,9 +166,11 @@ An error answers with a status code and a JSON message:
 | 404 | The inbox or message doesn't exist, or a wait timed out |
 | 413 | A delivered message is over 25 MB |
 | 415 | A delivery isn't sent as `message/rfc822` |
-| 421 | The request used a host name other than `localhost` or an IP address. See [Security](/reference/security#other-websites) |
+| 421 | The request used a host name other than `localhost`, a name ending in `.localhost`, or an IP address. See [Security](/reference/security#other-websites) |
 | 422 | A parameter is invalid, such as `limit=0` or `timeout=2m` |
 
 ```json
 { "message": "Send the raw message with Content-Type: message/rfc822." }
 ```
+
+The 421 comes before the API's routes, so it is JSON only when the request sends `Accept: application/json`, and an HTML page otherwise.

@@ -70,7 +70,7 @@ Each inbox refuses input that a local mail server has no reason to take, since t
 | Idle time in a session | 1 minute |
 | Session length | 10 minutes |
 
-A message over a limit is refused with an SMTP error, and the session shows up as refused.
+Each limit answers with an SMTP error. A message over the size limit is refused and shows up as refused in the session log and the dashboard. Recipients past the 100th are refused one by one, and the message still arrives for the first 100. A line over the limit ends the message with an error, and nothing is stored.
 
 ## Docker
 

@@ -24,7 +24,7 @@ The script downloads the latest release for your platform from GitHub, checks it
 Set `INSTALL_DIR` to choose another folder, and pass a version such as `v0.1.0` to install that release instead of the latest one:
 
 ```shell
-curl -fsSL https://mailnook.wendelladriel.com/install | INSTALL_DIR=/usr/local/bin sh -s v0.1.0
+curl -fsSL https://mailnook.wendelladriel.com/install | INSTALL_DIR="$HOME/bin" sh -s v0.1.0
 ```
 
 If `~/.local/bin` is not on your `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your shell's startup file and open a new terminal.

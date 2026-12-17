@@ -6,7 +6,7 @@ hero:
   text: A local mail inbox for development and tests
   tagline: Point your app's SMTP settings at Mailnook and read every email in a live terminal view and a web inbox. Built with Laravel Go, shipped as one binary that updates itself.
   image:
-    src: /hero.png
+    src: /hero.webp
     alt: Mailnook
   actions:
     - theme: brand
@@ -29,7 +29,7 @@ features:
   - title: A file you commit
     details: mailnook.yaml names the inboxes, ports and logins, so the whole team runs the same setup. mailnook init writes one.
   - title: Safe by default
-    details: Mailnook listens on 127.0.0.1, sends nothing anywhere, and renders email HTML in a sandboxed frame with remote images off.
+    details: Mailnook listens on 127.0.0.1, relays no mail, and renders email HTML in a sandboxed frame with remote images off.
   - title: Built for tests
     details: A JSON API lists, reads and clears mail, and its wait endpoint answers as soon as the message a test expects arrives.
 ---

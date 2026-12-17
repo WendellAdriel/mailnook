@@ -91,7 +91,7 @@ func (t mailnookTransport) Send(ctx context.Context, email *mail.Email) error {
 }
 ```
 
-Register it in your mail options and select it with `MAIL_MAILER`:
+Register it in your mail options and select it with `MAIL_MAILER=mailnook`:
 
 ```go
 mailer, err := mail.New(mail.Options{

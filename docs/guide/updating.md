@@ -14,7 +14,7 @@ mailnook update
 
 The command downloads the newest release for your platform from GitHub, checks it against the release's `checksums.txt`, and replaces the running binary only when the checksum matches. A failed download or a mismatch leaves your binary unchanged.
 
-Before the swap, Mailnook copies the current binary to the `mailnook/backups` folder in your user config folder: `~/.config` on Linux, `~/Library/Application Support` on macOS and `%AppData%` on Windows. It keeps only that one backup, so [`--rollback`](#roll-back) always undoes the last update.
+Before the swap, Mailnook copies the current binary to the `mailnook/backups` folder in your user config folder: `~/.config` on Linux, `~/Library/Application Support` on macOS and `%AppData%` on Windows. It keeps only that one backup, so [`--rollback`](#roll-back) can undo the last update once.
 
 Without a version, `mailnook update` never installs a release older than the one you run.
 

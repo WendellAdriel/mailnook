@@ -24,7 +24,7 @@ A website you visit can't read your mail through Mailnook:
 - The API sends no CORS headers, so a page on another site can't read its answers.
 - Deleting needs a real `DELETE` request or the web inbox's own forms. Mailnook turns off Laravel's method spoofing, which would let a plain form posted from another site stand in for `DELETE`.
 - Delivering a message needs the `message/rfc822` content type, which a browser only sends to another site after the site agrees.
-- While Mailnook listens on loopback, it answers only to `localhost` and IP addresses. A request for any other host name gets a 421, which stops a site that points its own domain at `127.0.0.1` from reading the inbox.
+- While Mailnook listens on loopback, it answers only to `localhost`, names ending in `.localhost`, and IP addresses. A request for any other host name gets a 421, which stops a site that points its own domain at `127.0.0.1` from reading the inbox.
 
 ## Message bodies
 
@@ -38,8 +38,8 @@ The **Source** view serves the raw message with the policy `default-src 'none'; 
 
 ## Updates
 
-`mailnook update` and the install scripts download releases from GitHub over HTTPS and check each archive against the release's `checksums.txt` before they install it. A rollback checks the backup the same way. See [Updating](/guide/updating).
+`mailnook update` and the install scripts download releases from GitHub over HTTPS and check each binary against the release's `checksums.txt` before they install it. A rollback checks the backup the same way. See [Updating](/guide/updating).
 
 ## Reporting a vulnerability
 
-Please report security issues privately to Wendell Adriel at [wendelladriel.ti@gmail.com](mailto:wendelladriel.ti@gmail.com), not in a public issue. See the [security policy](https://github.com/WendellAdriel/mailnook/security/policy) for what to include.
+Please report security issues privately to Wendell Adriel at [wendelladriel.ti@gmail.com](mailto:wendelladriel.ti@gmail.com), not in a public issue.
