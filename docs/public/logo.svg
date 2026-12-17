@@ -1,0 +1,31 @@
+<svg width="1047.04" height="1254" viewBox="103.48 0 1047.04 1254" xmlns="http://www.w3.org/2000/svg">
+  <title>Mailnook terminal nook logo</title>
+  <desc>A coral-outlined arched charcoal terminal with three window dots, a hanging lamp and glowing lime cursor above a coral envelope resting on a lime shelf.</desc>
+  <defs>
+    <radialGradient id="cursor-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#C6F432" stop-opacity="0.48" />
+      <stop offset="0.4" stop-color="#C6F432" stop-opacity="0.24" />
+      <stop offset="1" stop-color="#C6F432" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <g id="terminal">
+    <path d="M176 1100V498A451 451 0 0 1 1078 498V1100Q1078 1212 966 1212H288Q176 1212 176 1100Z" fill="#15171C" stroke="#FF6B4A" stroke-width="48" />
+    <g id="window-dots">
+      <circle cx="502" cy="207" r="42" fill="#FF6B4A" />
+      <circle cx="627" cy="207" r="42" fill="#C6F432" />
+      <circle cx="752" cy="207" r="42" fill="#FF6B4A" />
+    </g>
+    <g id="hanging-lamp">
+      <ellipse cx="627" cy="552" rx="175" ry="155" fill="url(#cursor-glow)" />
+      <path d="M612 275H642V367H612Z" fill="#FF6B4A" />
+      <path d="M500 472C491 472 486 466 489 456C504 396 558 352 627 352C696 352 750 396 764 456C767 466 762 472 753 472Z" fill="#FF6B4A" />
+      <rect x="588" y="486" width="79" height="128" fill="#C6F432" />
+    </g>
+    <g id="envelope">
+      <path d="M390 697H860C899 697 930 728 930 767V1024C930 1063 899 1094 860 1094H390C351 1094 320 1063 320 1024V767C320 728 351 697 390 697Z" fill="#FF6B4A" />
+      <path d="M320 760L594 925Q626 944 658 925L930 757" fill="none" stroke="#15171C" stroke-width="33" stroke-linejoin="round" />
+      <path d="M387 934L458 982L387 1029" fill="none" stroke="#C6F432" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path id="shelf" d="M266 1104H988" fill="none" stroke="#C6F432" stroke-width="38" stroke-linecap="round" />
+  </g>
+</svg>

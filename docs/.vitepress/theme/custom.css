@@ -1,0 +1,152 @@
+/* Mailnook's Terminal nook palette: charcoal, coral and lime. */
+:root,
+.dark {
+  --mn-charcoal: #15171c;
+  --mn-panel: #1d2027;
+  --mn-line: #2c3039;
+  --mn-ink: #f2f1ec;
+  --mn-muted: #9097a3;
+  --mn-coral: #ff6b4a;
+  --mn-coral-soft: #ff8c70;
+  --mn-lime: #c6f432;
+
+  --vp-font-family-base: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --vp-c-bg: var(--mn-charcoal);
+  --vp-c-bg-alt: #111317;
+  --vp-c-bg-elv: var(--mn-panel);
+  --vp-c-bg-soft: var(--mn-panel);
+  --vp-c-divider: var(--mn-line);
+  --vp-c-gutter: var(--mn-line);
+  --vp-c-text-1: var(--mn-ink);
+  --vp-c-text-2: #c3c6cc;
+  --vp-c-text-3: var(--mn-muted);
+
+  --vp-c-brand-1: var(--mn-coral);
+  --vp-c-brand-2: var(--mn-coral-soft);
+  --vp-c-brand-3: var(--mn-coral);
+  --vp-c-brand-soft: rgba(255, 107, 74, 0.14);
+
+  --vp-c-tip-1: var(--mn-lime);
+  --vp-c-tip-soft: rgba(198, 244, 50, 0.1);
+
+  --vp-code-bg: #22252d;
+  --vp-code-color: var(--mn-coral-soft);
+  --vp-code-block-bg: #101216;
+
+  --vp-button-brand-text: var(--mn-charcoal);
+  --vp-button-brand-hover-text: var(--mn-charcoal);
+
+  --vp-home-hero-name-color: var(--mn-coral);
+}
+
+.VPNavBarTitle .title {
+  font-family: var(--vp-font-family-mono);
+  font-weight: 700;
+  color: var(--mn-coral);
+}
+
+.VPHero .name,
+.VPHero .text {
+  font-family: var(--vp-font-family-mono);
+  letter-spacing: -0.02em;
+}
+
+.VPHero .text {
+  color: var(--mn-ink);
+}
+
+/* The mono face runs wide, so VitePress's 56px tagline wraps over four lines. */
+@media (min-width: 960px) {
+  .VPHero .main .name {
+    font-size: 48px;
+    line-height: 56px;
+  }
+
+  .VPHero .main .text {
+    font-size: 40px;
+    line-height: 48px;
+  }
+}
+
+.VPHero .image-src {
+  max-width: 560px;
+  border-radius: 14px;
+}
+
+.VPFeature {
+  border: 1px solid var(--mn-line);
+}
+
+.VPFeature .title {
+  font-family: var(--vp-font-family-mono);
+  color: var(--mn-lime);
+}
+
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3 {
+  font-family: var(--vp-font-family-mono);
+  letter-spacing: -0.01em;
+}
+
+.vp-doc h2 {
+  border-top-color: var(--mn-line);
+}
+
+.vp-doc img[src*='benchmarks/'] {
+  width: 100%;
+  border-radius: 12px;
+}
+
+.mn-install {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding: 12px 14px;
+  max-width: 600px;
+  background: #101216;
+  border: 1px solid var(--mn-line);
+  border-radius: 10px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+}
+
+.mn-install .mn-prompt {
+  color: var(--mn-lime);
+}
+
+.mn-install code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--mn-ink);
+}
+
+.mn-install button {
+  padding: 4px 10px;
+  border: 1px solid var(--mn-line);
+  border-radius: 6px;
+  color: var(--mn-muted);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+}
+
+.mn-install button:hover {
+  color: var(--mn-charcoal);
+  background: var(--mn-coral);
+  border-color: var(--mn-coral);
+}
+
+.mn-install-note {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--mn-muted);
+}
+
+.mn-install-note a {
+  color: var(--mn-coral);
+}

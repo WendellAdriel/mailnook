@@ -22,3 +22,4 @@ for run in 1 2 3; do
   go run . run -mailnook "$work/mailnook" -mailpit "$work/mailpit" >"results/run-$run.json"
 done
 go run . chart 'results/run-*.json' ../art
+cp ../art/throughput.svg ../art/delay.svg ../art/footprint.svg ../docs/public/benchmarks/
