@@ -26,9 +26,9 @@ type page struct {
 	Messages []store.Summary
 	// Message is the open message, or nil.
 	Message *store.Message
-	// RemoteImages reports whether the open message's HTML loads images
-	// from the internet, which the view blocks until asked.
-	RemoteImages bool
+	// RemoteContent reports whether the open message's HTML loads images
+	// or styles from the internet, which the view blocks until asked.
+	RemoteContent bool
 	// Unread counts unread mail across every inbox, for the page title.
 	Unread int
 }
@@ -90,7 +90,7 @@ func (s *server) render(r *web.Request, inbox settings.Inbox, msg *store.Message
 		p.Unread += count.Unread
 	}
 	if msg != nil {
-		p.RemoteImages = remoteImage.MatchString(msg.HTML)
+		p.RemoteContent = remoteContent.MatchString(msg.HTML)
 	}
 
 	return web.View("inbox", p)
@@ -120,9 +120,9 @@ func (s *server) clearInbox(r *web.Request) *web.Response {
 	return web.Redirect("/inboxes/" + inbox.Slug())
 }
 
-// remoteImage finds an image, background or stylesheet that loads from the
-// internet.
-var remoteImage = regexp.MustCompile(`(?i)(?:\b(?:src|background|srcset)\s*=\s*["']?\s*|url\(\s*["']?\s*)(?:https?:)?//`)
+// remoteContent finds an image, background, font or stylesheet that loads
+// from the internet.
+var remoteContent = regexp.MustCompile(`(?i)(?:\b(?:src|background|srcset)\s*=\s*["']?\s*|url\(\s*["']?\s*|@import\s+["']?\s*|<link\b[^>]*\bhref\s*=\s*["']?\s*)(?:https?:)?//`)
 
 // cid finds the cid: links in attributes and CSS that point at a message's
 // inline parts, leaving the same words in the text alone.

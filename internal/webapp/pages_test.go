@@ -55,7 +55,7 @@ func TestTheMessagePageOffersToLoadRemoteImages(t *testing.T) {
 	id := save(t, messages, "Shop", richMessage)
 
 	body := get(t, app, fmt.Sprintf("/inboxes/shop/messages/%d", id)).Body.String()
-	if !strings.Contains(body, "Remote images are blocked") || !strings.Contains(body, `sandbox="allow-popups allow-popups-to-escape-sandbox"`) {
+	if !strings.Contains(body, "Remote images and styles are blocked") || !strings.Contains(body, `sandbox="allow-popups allow-popups-to-escape-sandbox"`) {
 		t.Errorf("the message page doesn't frame the HTML in a sandbox with the remote images notice:\n%s", body)
 	}
 }

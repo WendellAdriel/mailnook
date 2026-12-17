@@ -90,10 +90,10 @@
 
         {{if .HTML}}
         <div class="view" data-panel="html">
-            {{if $.RemoteImages}}
+            {{if $.RemoteContent}}
             <p class="notice" data-images>
-                Remote images are blocked, so opening this message tells no one.
-                <button type="button" class="link" data-load-images="{{$base}}/html?images=1">Load images</button>
+                Remote images and styles are blocked, so opening this message tells no one.
+                <button type="button" class="link" data-load-images="{{$base}}/html?images=1">Load them</button>
             </p>
             {{end}}
             <div class="frame">
