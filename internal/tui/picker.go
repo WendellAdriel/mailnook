@@ -83,6 +83,7 @@ func (m model) pickerView(p palette, height int) string {
 	tp := m.picker
 	width := 40
 	rows := make([]string, 0, len(tp.rows))
+	at := 0
 	for i, row := range tp.rows {
 		if row.heading != "" {
 			if i > 0 {
@@ -93,7 +94,7 @@ func (m model) pickerView(p palette, height int) string {
 		}
 		background, mark, ink := "", "  ", p.ink
 		if i == tp.selected {
-			background, mark, ink = p.wash, "› ", p.accent
+			background, mark, ink, at = p.wash, "› ", p.accent, len(rows)
 		}
 		current := ""
 		if row.theme.name == tp.before.name {
@@ -105,10 +106,13 @@ func (m model) pickerView(p palette, height int) string {
 
 	// Keep the selection in view when the terminal is short.
 	room := max(height-6, 3)
-	first := max(min(tp.selected-room/2, len(rows)-room), 0)
+	first := max(min(at-room/2, len(rows)-room), 0)
 	shown := rows[first:min(first+room, len(rows))]
 
-	title := fg(coral).Bold(true).Render("Theme") + fg(p.muted).Render("  saved for next time")
+	title := fg(coral).Bold(true).Render("Theme")
+	if m.options.ThemeFile != "" {
+		title += fg(p.muted).Render("  saved for next time")
+	}
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(p.accent)).
 		BorderBackground(lipgloss.Color(p.shell)).Background(lipgloss.Color(p.shell)).
