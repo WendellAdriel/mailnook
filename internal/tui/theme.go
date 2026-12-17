@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -11,11 +14,8 @@ type palette struct {
 	shell, ink, muted, hairline, accent, wash, danger, success, warning string
 }
 
-// The brand colors stay the same in every theme.
-const (
-	coral = "#FF6B4A"
-	lime  = "#C6F432"
-)
+// coral is the brand color, the same in every theme.
+const coral = "#FF6B4A"
 
 var (
 	// Mailnook's own look: the web inbox's charcoal, with lime for focus.
@@ -40,28 +40,28 @@ var (
 // theme is a named look with one palette, or a dark and a light one that
 // follow the terminal's background.
 type theme struct {
-	name        string
+	name, label string
 	dark, light *palette
 }
 
 var themes = []theme{
-	{name: "auto", dark: &defaultDark, light: &defaultLight},
-	{name: "dark", dark: &defaultDark},
-	{name: "light", light: &defaultLight},
-	{name: "ayu-light", light: &ayuLight},
-	{name: "catppuccin-latte", light: &catppuccinLatte},
-	{name: "catppuccin-mocha", dark: &catppuccinMocha},
-	{name: "dracula", dark: &dracula},
-	{name: "github-light", light: &gitHubLight},
-	{name: "kanagawa", dark: &kanagawa},
-	{name: "nord", dark: &nord},
-	{name: "ocean-drive", dark: &oceanDrive},
-	{name: "rose-pine", dark: &rosePine},
-	{name: "rose-pine-dawn", light: &rosePineDawn},
-	{name: "solarized-light", light: &solarizedLight},
-	{name: "synthwave84", dark: &synthwave84},
-	{name: "tokyonight-day", light: &tokyoNightDay},
-	{name: "tokyonight-night", dark: &tokyoNight},
+	{name: "auto", label: "Auto", dark: &defaultDark, light: &defaultLight},
+	{name: "dark", label: "Mailnook Dark", dark: &defaultDark},
+	{name: "light", label: "Mailnook Light", light: &defaultLight},
+	{name: "ayu-light", label: "Ayu Light", light: &ayuLight},
+	{name: "catppuccin-latte", label: "Catppuccin Latte", light: &catppuccinLatte},
+	{name: "catppuccin-mocha", label: "Catppuccin Mocha", dark: &catppuccinMocha},
+	{name: "dracula", label: "Dracula", dark: &dracula},
+	{name: "github-light", label: "GitHub Light", light: &gitHubLight},
+	{name: "kanagawa", label: "Kanagawa", dark: &kanagawa},
+	{name: "nord", label: "Nord", dark: &nord},
+	{name: "ocean-drive", label: "Ocean Drive", dark: &oceanDrive},
+	{name: "rose-pine", label: "Rosé Pine", dark: &rosePine},
+	{name: "rose-pine-dawn", label: "Rosé Pine Dawn", light: &rosePineDawn},
+	{name: "solarized-light", label: "Solarized Light", light: &solarizedLight},
+	{name: "synthwave84", label: "Synthwave '84", dark: &synthwave84},
+	{name: "tokyonight-day", label: "Tokyo Night Day", light: &tokyoNightDay},
+	{name: "tokyonight-night", label: "Tokyo Night", dark: &tokyoNight},
 }
 
 // Themes lists the names --theme accepts.
@@ -94,6 +94,25 @@ func (t theme) palette(dark bool) palette {
 
 // follows reports whether the theme follows the terminal's background.
 func (t theme) follows() bool { return t.dark != nil && t.light != nil }
+
+// SavedTheme returns the theme the picker last saved to file, or "" when
+// there's none or it names a theme that no longer exists.
+func SavedTheme(file string) string {
+	data, err := os.ReadFile(file) //nolint:gosec // Mailnook's own settings.
+	if name := strings.TrimSpace(string(data)); err == nil && slices.Contains(Themes(), name) {
+		return name
+	}
+
+	return ""
+}
+
+func saveTheme(file, name string) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+
+	return os.WriteFile(file, []byte(name+"\n"), 0o600)
+}
 
 func fg(color string) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(color))

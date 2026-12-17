@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image/color"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/events"
@@ -298,5 +301,79 @@ func TestPlainPrintsOneLinePerEvent(t *testing.T) {
 		if !strings.Contains(lines[1], "refused   login refused for admin from 127.0.0.1:5000") {
 			t.Errorf("line = %q, want the refusal and where it came from", lines[1])
 		}
+	}
+}
+
+func TestThePickerPreviewsThemesEscRestoresAndEnterSaves(t *testing.T) {
+	m, _ := newTestModel(t)
+	m.options.ThemeFile = filepath.Join(t.TempDir(), "mailnook", "theme")
+	start := m.theme.name
+
+	m = press(t, m, "t", "j")
+	if m.theme.name == start {
+		t.Fatalf("moving in the picker kept %q, want a preview of the next theme", start)
+	}
+	m = press(t, m, "esc")
+	if m.picker != nil || m.theme.name != start {
+		t.Fatalf("after esc, picker open = %v and theme = %q, want it closed on %q", m.picker != nil, m.theme.name, start)
+	}
+
+	m = press(t, m, "t", "j", "enter")
+	if m.picker != nil || SavedTheme(m.options.ThemeFile) != m.theme.name || m.theme.name == start {
+		t.Errorf("after enter, saved %q and theme is %q, want the new theme saved", SavedTheme(m.options.ThemeFile), m.theme.name)
+	}
+}
+
+func TestNarrowFootersDropChipsButKeepPinnedOnes(t *testing.T) {
+	m, _ := newTestModel(t)
+	p := m.theme.palette(m.dark)
+	chips := []chip{{label: "Read", key: "enter"}, {label: "Filter", key: "/"}, {label: "Quit", key: "q", pinned: true}}
+
+	wide := ansi.Strip(chipRow(chips, 80, p))
+	narrow := ansi.Strip(chipRow(chips, 20, p))
+	if !strings.Contains(wide, "Filter") || !strings.Contains(wide, "Quit") {
+		t.Errorf("wide row = %q, want every chip", wide)
+	}
+	if strings.Contains(narrow, "Filter") || !strings.Contains(narrow, "Quit") {
+		t.Errorf("narrow row = %q, want Filter dropped and Quit kept", narrow)
+	}
+}
+
+func TestNewMailTakesTheTopUnlessTheCursorMovedOrAMessageIsOpen(t *testing.T) {
+	m, messages := newTestModel(t)
+	m = press(t, m, "1")
+	arrive := func(subject string) {
+		t.Helper()
+		raw := "From: shop@example.com\r\nSubject: " + subject + "\r\n\r\nHi\r\n"
+		if _, err := messages.Save(t.Context(), "Shop", 10, []byte(raw), message.Envelope{}); err != nil {
+			t.Fatal(err)
+		}
+		m = update(t, m, m.load(0)())
+	}
+	selected := func() string { return m.inboxes[0].messages[m.inboxes[0].cursor].Subject }
+
+	arrive("Newer")
+	if selected() != "Newer" {
+		t.Errorf("with the cursor at the top, selected %q, want the new mail", selected())
+	}
+
+	m = press(t, m, "enter")
+	arrive("Newest")
+	if selected() != "Newer" || m.reading.Subject != "Newer" {
+		t.Errorf("with Newer open, selected %q, want it to stay on Newer", selected())
+	}
+}
+
+func TestOnlyTheFirstBackgroundReportPicksLightOrDark(t *testing.T) {
+	m, _ := newTestModel(t)
+	if m.View().BackgroundColor != nil {
+		t.Error("the view repaints the terminal before it reported its background")
+	}
+
+	m = update(t, m, tea.BackgroundColorMsg{Color: color.Black})
+	// A later report is Mailnook's own color, such as a light theme's.
+	m = update(t, m, tea.BackgroundColorMsg{Color: color.White})
+	if !m.dark || m.View().BackgroundColor == nil {
+		t.Errorf("dark = %v, want the terminal's first report, dark, to hold", m.dark)
 	}
 }

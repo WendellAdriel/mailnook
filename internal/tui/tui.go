@@ -32,6 +32,9 @@ type Options struct {
 	// Theme and Icons name a theme from Themes and a set from IconSets.
 	Theme string
 	Icons string
+	// ThemeFile is where the theme picker saves its choice, or "" to keep
+	// it for this run only.
+	ThemeFile string
 	// Open opens a link in the browser. Nil uses browser.Open.
 	Open    func(ctx context.Context, link string) error
 	Updates Updates
@@ -82,7 +85,10 @@ type model struct {
 
 	theme theme
 	dark  bool
-	icons icons
+	// settled is set once the terminal reported its own background, or
+	// the first tick found it won't. Later reports show Mailnook's colors.
+	settled bool
+	icons   icons
 
 	width, height int
 	// tab is 0 for the dashboard, or 1 + the inbox's index.
@@ -103,6 +109,13 @@ type model struct {
 	// reading is the open message, or nil.
 	reading *store.Message
 	scroll  int
+	// readerFocus sends the keys to the open message instead of the list.
+	readerFocus bool
+	// view is the open message's tab: its text, headers, source or
+	// attachments.
+	view messageView
+	// picker is the open theme picker, or nil.
+	picker *themePicker
 	// notice is the last error or confirmation, shown in the footer.
 	notice string
 
@@ -114,6 +127,16 @@ type model struct {
 	restart  bool
 }
 
+// messageView is a tab of the open message.
+type messageView int
+
+const (
+	textView messageView = iota
+	headersView
+	sourceView
+	attachmentsView
+)
+
 // inbox is one inbox tab's list.
 type inbox struct {
 	config.Inbox
@@ -122,11 +145,12 @@ type inbox struct {
 	filter   string
 }
 
-// show replaces the list, keeping the cursor on the message it was on, since
-// new mail and deletions move the rows.
-func (in *inbox) show(messages []store.Summary) {
-	var selected int64
-	if in.cursor < len(in.messages) {
+// show replaces the list. New mail and deletions move the rows, so the cursor
+// stays on the open message, or on the one it was on once the user moved it.
+// A cursor at the top stays there to show the newest mail.
+func (in *inbox) show(messages []store.Summary, open int64) {
+	selected := open
+	if selected == 0 && in.cursor > 0 && in.cursor < len(in.messages) {
 		selected = in.messages[in.cursor].ID
 	}
 	in.messages = messages
@@ -193,10 +217,9 @@ func newModel(ctx context.Context, options Options, received <-chan events.Event
 }
 
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.wait(), tick(), m.loadCounts(), m.checkForUpdate()}
-	if m.theme.follows() {
-		cmds = append(cmds, tea.RequestBackgroundColor)
-	}
+	// The background matters even for a fixed theme, since the picker can
+	// switch to Auto.
+	cmds := []tea.Cmd{m.wait(), tick(), m.loadCounts(), m.checkForUpdate(), tea.RequestBackgroundColor}
 	for i := range m.inboxes {
 		cmds = append(cmds, m.load(i))
 	}
@@ -281,9 +304,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
-		m.dark = msg.IsDark()
+		if !m.settled {
+			m.dark, m.settled = msg.IsDark(), true
+		}
 	case tickMsg:
-		m.now = time.Time(msg)
+		m.now, m.settled = time.Time(msg), true
 		if m.options.Stats != nil {
 			m.snap = m.options.Stats.Snapshot()
 		}
@@ -298,7 +323,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		in := &m.inboxes[msg.index]
 		if msg.filter == in.filter {
-			in.show(msg.messages)
+			var open int64
+			if m.reading != nil && m.tab == msg.index+1 {
+				open = m.reading.ID
+			}
+			in.show(msg.messages, open)
 		}
 	case countsMsg:
 		if msg.err != nil {
@@ -319,7 +348,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		reload := tea.Batch(m.load(i), m.loadCounts())
 		// A message that opens after its tab was left stays closed.
 		if m.tab == i+1 {
-			m.reading, m.scroll = &msg.message, 0
+			m.reading, m.scroll, m.view, m.readerFocus = &msg.message, 0, textView, true
 		}
 
 		return m, reload
@@ -367,7 +396,7 @@ func (m model) record(e events.Event) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.load(i))
 		gone := e.Kind == events.InboxCleared || e.Kind == events.MessageDeleted && m.reading != nil && m.reading.ID == e.MessageID
 		if gone && m.tab == i+1 {
-			m.reading = nil
+			m.reading, m.readerFocus = nil, false
 		}
 	}
 
@@ -380,6 +409,8 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	switch {
+	case m.picker != nil:
+		return m.pressInPicker(name)
 	case m.help, m.notes != "":
 		m.help, m.notes = false, ""
 		return m, nil
@@ -412,6 +443,8 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "?":
 		m.help = true
+	case "t":
+		m.picker = newThemePicker(m.theme)
 	case "w":
 		return m, m.open(m.options.WebURL)
 	case "u":
@@ -440,15 +473,22 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) switchTo(tab int) {
-	m.tab, m.reading, m.scroll = tab, nil, 0
+	m.tab, m.reading, m.scroll, m.readerFocus = tab, nil, 0, false
 }
 
 func (m model) pressInInbox(name string) (tea.Model, tea.Cmd) {
 	in := &m.inboxes[m.tab-1]
-	if m.reading != nil {
+	if m.reading != nil && m.readerFocus {
 		switch name {
-		case "esc", "backspace", "enter":
-			m.reading = nil
+		case "esc", "backspace":
+			// Side by side, the message stays in view while the list takes
+			// the keys again.
+			m.readerFocus = false
+			if !m.sideBySide() {
+				m.reading = nil
+			}
+		case "v":
+			m.view, m.scroll = (m.view+1)%m.views(), 0
 		case "j", "down":
 			m.scroll = min(m.scroll+1, m.maxScroll())
 		case "k", "up":
@@ -457,7 +497,7 @@ func (m model) pressInInbox(name string) (tea.Model, tea.Cmd) {
 			return m, m.open(m.messageURL(m.reading.ID))
 		case "d":
 			id := m.reading.ID
-			m.reading = nil
+			m.reading, m.readerFocus = nil, false
 			return m, m.delete(id)
 		}
 
@@ -480,6 +520,7 @@ func (m model) pressInInbox(name string) (tea.Model, tea.Cmd) {
 			in.filter = ""
 			return m, m.load(m.tab - 1)
 		}
+		m.reading = nil
 	case "c":
 		if len(in.messages) > 0 || in.filter != "" {
 			m.confirmClear = true
@@ -496,10 +537,23 @@ func (m model) pressInInbox(name string) (tea.Model, tea.Cmd) {
 	case "o":
 		return m, m.open(m.messageURL(selected.ID))
 	case "d":
+		if m.reading != nil && m.reading.ID == selected.ID {
+			m.reading = nil
+		}
 		return m, m.delete(selected.ID)
 	}
 
 	return m, nil
+}
+
+// views is how many tabs the open message has: Attachments only shows when
+// it has some.
+func (m model) views() messageView {
+	if len(m.reading.Attachments) > 0 {
+		return attachmentsView + 1
+	}
+
+	return attachmentsView
 }
 
 func (m model) typeFilter(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
