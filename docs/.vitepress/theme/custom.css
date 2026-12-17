@@ -95,11 +95,6 @@
   border-top-color: var(--mn-line);
 }
 
-.vp-doc img[src*='benchmarks/'] {
-  width: 100%;
-  border-radius: 12px;
-}
-
 .mn-install {
   display: flex;
   align-items: center;

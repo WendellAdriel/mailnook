@@ -7,8 +7,8 @@
 - [Django](#django)
 - [FastAPI](#fastapi)
 - [Node.js](#node-js)
-- [Go](#go)
-- [Rust](#rust)
+- [Go and Laravel Go](#go-and-laravel-go)
+- [Rust and Laravel Rust](#rust-and-laravel-rust)
 - [Check mail in a test](#check-mail-in-a-test)
 
 ## Start Mailnook
@@ -27,7 +27,7 @@ To give each app or test suite its own inbox, start several. They listen on cons
 mailnook --inboxes=3
 ```
 
-The rest of this page shows how to point common frameworks at port 2525. Any SMTP client works the same way: host `127.0.0.1`, port `2525`, no encryption.
+The rest of this page shows how to point common frameworks at port 2525. Any SMTP client works the same way: host `127.0.0.1`, port `2525`, no encryption. Apps that can't speak SMTP can [deliver over HTTP](/reference/api#deliver-a-message) instead.
 
 ## Laravel
 
@@ -110,7 +110,7 @@ await transport.sendMail({
 })
 ```
 
-## Go
+## Go and Laravel Go
 
 The standard library's `net/smtp` works as is:
 
@@ -122,6 +122,13 @@ err := smtp.SendMail("127.0.0.1:2525", nil, "app@example.com", []string{"ana@exa
 Laravel Go has no SMTP mailer, but a transport can make the same call. It sends the raw message to every To, Cc and Bcc recipient:
 
 ```go
+import (
+	"context"
+	"net/smtp"
+
+	"go.laravel.com/mail"
+)
+
 // mailnookTransport sends each email to a Mailnook inbox over SMTP.
 type mailnookTransport struct{ addr string }
 
@@ -150,9 +157,16 @@ mailer, err := mail.New(mail.Options{
 })
 ```
 
-## Rust
+## Rust and Laravel Rust
 
-With [lettre](https://lettre.rs), turn off TLS for the local server:
+With [lettre](https://lettre.rs) and Tokio, add the async SMTP transport without TLS to `Cargo.toml`:
+
+```toml
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "builder"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+Then send to the inbox without TLS:
 
 ```rust
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -197,14 +211,12 @@ impl Transport for MailnookTransport {
             .send_raw(&envelope, &raw)
             .await?;
 
-        Ok(SentMessage::new(""))
+        Ok(SentMessage::default())
     }
 }
 ```
 
 Register it as a mailer named `mailnook`, as Laravel Rust's guide to [writing a transport](https://github.com/laravel/rust-framework/blob/0.x/docs/mail.md#writing-a-transport) shows, and set `MAIL_MAILER=mailnook`.
-
-Apps that can't speak SMTP can also [deliver over HTTP](/reference/api#deliver-a-message).
 
 ## Check mail in a test
 
