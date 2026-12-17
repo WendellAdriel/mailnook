@@ -62,14 +62,6 @@ Name the inboxes and their logins in a `mailnook.yaml` you commit, so the whole 
 
 Access the full documentation [here](https://mailnook.wendelladriel.com).
 
-## Performance
-
-Mailnook shows a new message in about half the time Mailpit takes, and with mail in memory it takes more messages per second from 1 and 10 senders. Mailpit uses less memory and takes more messages from 50 senders. See the [performance page](https://mailnook.wendelladriel.com/reference/performance) for the details and how to run the benchmarks.
-
-<img src="art/throughput.svg" alt="Messages per second" width="720"/>
-
-<img src="art/delay.svg" alt="Delay before a message shows up" width="720"/>
-
 ## Changelog
 
 Please see the [changelog](https://mailnook.wendelladriel.com/getting-started/changelog) for more information on what has changed recently.

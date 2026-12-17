@@ -84,7 +84,7 @@ npm run docs:dev
 
 ## Benchmarks
 
-When a change can affect performance, run the benchmarks against Mailpit. The script needs Go on Linux, and redraws the cards in `art/` and the docs:
+When a change can affect performance, run the benchmarks against Mailpit. The script needs Go on Linux, and redraws the cards in `art/`:
 
 ```bash
 ./benchmarks/run.sh

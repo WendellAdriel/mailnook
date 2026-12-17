@@ -16,8 +16,8 @@ hero:
       text: Quick start
       link: /getting-started/quick-start
     - theme: alt
-      text: Benchmarks
-      link: /reference/performance
+      text: JSON API
+      link: /reference/api
 
 features:
   - title: One inbox per port

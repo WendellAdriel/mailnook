@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Benchmarks Mailnook against Mailpit on this machine, three runs kept in
-# results/, and redraws the cards in art/ and docs/public/benchmarks/ from
-# each measurement's median. Needs Go and Linux, which reports each
-# process's memory in /proc.
+# results/, and redraws the cards in art/ from each measurement's median.
+# Needs Go and Linux, which reports each process's memory in /proc.
 set -euo pipefail
 
 mailpit_version=${MAILPIT_VERSION:-v1.35.1}
@@ -23,4 +22,3 @@ for run in 1 2 3; do
   go run . run -mailnook "$work/mailnook" -mailpit "$work/mailpit" >"results/run-$run.json"
 done
 go run . chart 'results/run-*.json' ../art
-cp ../art/throughput.svg ../art/delay.svg ../art/footprint.svg ../docs/public/benchmarks/

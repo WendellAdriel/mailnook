@@ -42,7 +42,6 @@ export default defineConfig({
     nav: [
       { text: 'Guide', link: '/getting-started/installation' },
       { text: 'JSON API', link: '/reference/api' },
-      { text: 'Performance', link: '/reference/performance' },
       { text: 'Changelog', link: '/getting-started/changelog' },
     ],
     sidebar: [
@@ -70,7 +69,6 @@ export default defineConfig({
         items: [
           { text: 'JSON API', link: '/reference/api' },
           { text: 'Security', link: '/reference/security' },
-          { text: 'Performance', link: '/reference/performance' },
         ],
       },
     ],
