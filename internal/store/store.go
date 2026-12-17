@@ -24,8 +24,9 @@ func Open(ctx context.Context, folder string) (*db.DB, error) {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return nil, fmt.Errorf("store: creating the storage folder %s: %w", folder, err)
 		}
-		// With WAL, a normal sync can't corrupt the file: a power cut loses at
-		// most the last few messages, and saves no longer wait on the disk.
+		// With WAL, a normal sync can't corrupt the file, and saves no longer
+		// wait on the disk. A power cut can lose the mail since the last
+		// checkpoint, which a local inbox for tests can afford.
 		url = "sqlite://" + filepath.ToSlash(filepath.Join(folder, FileName)) + "?_pragma=synchronous(normal)"
 	}
 

@@ -15,8 +15,8 @@ import (
 )
 
 // parser decodes text in the charset the message declares, as the app sent
-// it, instead of guessing one, which also takes most of the time a save
-// spends. It reads us-ascii as UTF-8: a message with no Content-Type is
+// it, instead of guessing another, which took most of the time a save
+// spent. Parts that declare none are still guessed. It reads us-ascii as UTF-8: a message with no Content-Type is
 // us-ascii by default, and enmime decodes that as Windows-1252, which turns
 // the UTF-8 an app writes without a header into mojibake. ASCII reads the
 // same either way.
