@@ -1,5 +1,5 @@
 <div align="center">
-    <img src="art/mailnook-logo.svg" alt="Mailnook" height="160"/>
+    <img src="art/mailnook-logo.png" alt="Mailnook" height="160"/>
     <p>
         <h1>Mailnook</h1>
         A local mail inbox for development and tests, built with Laravel Go
