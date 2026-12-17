@@ -93,11 +93,31 @@ type inbox struct {
 	filter   string
 }
 
+// show replaces the list, keeping the cursor on the message it was on, since
+// new mail and deletions move the rows.
+func (in *inbox) show(messages []store.Summary) {
+	var selected int64
+	if in.cursor < len(in.messages) {
+		selected = in.messages[in.cursor].ID
+	}
+	in.messages = messages
+	for i, msg := range messages {
+		if msg.ID == selected {
+			in.cursor = i
+			return
+		}
+	}
+	in.cursor = min(in.cursor, max(len(messages)-1, 0))
+}
+
 type (
 	eventMsg events.Event
 	tickMsg  time.Time
 	listMsg  struct {
-		index    int
+		index int
+		// filter is the filter the list was loaded with, so a list for an
+		// older one is dropped.
+		filter   string
 		messages []store.Summary
 		err      error
 	}
@@ -164,7 +184,7 @@ func (m model) load(index int) tea.Cmd {
 
 	return func() tea.Msg {
 		messages, err := m.options.Store.List(m.ctx, in.Name, store.Filter{Search: in.filter, Limit: listLimit})
-		return listMsg{index: index, messages: messages, err: err}
+		return listMsg{index: index, filter: in.filter, messages: messages, err: err}
 	}
 }
 
@@ -206,8 +226,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		in := &m.inboxes[msg.index]
-		in.messages = msg.messages
-		in.cursor = min(in.cursor, max(len(in.messages)-1, 0))
+		if msg.filter == in.filter {
+			in.show(msg.messages)
+		}
 	case countsMsg:
 		if msg.err != nil {
 			m.notice = msg.err.Error()
@@ -219,11 +240,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = msg.err.Error()
 			break
 		}
-		m.reading, m.scroll = &msg.message, 0
 		// Reading changes the unread marks and counts, which no event reports.
-		if i := m.index(msg.message.Inbox); i >= 0 {
-			return m, tea.Batch(m.load(i), m.loadCounts())
+		i := m.index(msg.message.Inbox)
+		if i < 0 {
+			break
 		}
+		reload := tea.Batch(m.load(i), m.loadCounts())
+		// A message that opens after its tab was left stays closed.
+		if m.tab == i+1 {
+			m.reading, m.scroll = &msg.message, 0
+		}
+
+		return m, reload
 	case doneMsg:
 		if msg.err != nil {
 			m.notice = msg.err.Error()

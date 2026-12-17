@@ -129,6 +129,53 @@ func TestReadingAMessageMarksItReadAndDeleteRemovesIt(t *testing.T) {
 	}
 }
 
+func TestTheCursorStaysOnItsMessageWhenMailArrives(t *testing.T) {
+	m, messages := newTestModel(t)
+	m = press(t, m, "1", "j")
+	selected := m.inboxes[0].messages[m.inboxes[0].cursor]
+	if selected.Subject != "Welcome Ana" {
+		t.Fatalf("selected %q, want Welcome Ana", selected.Subject)
+	}
+
+	raw := "From: shop@example.com\r\nSubject: Newer\r\n\r\nHi\r\n"
+	if _, err := messages.Save(t.Context(), "Shop", 10, []byte(raw), message.Envelope{}); err != nil {
+		t.Fatal(err)
+	}
+	m = update(t, m, m.load(0)())
+
+	m = press(t, m, "d")
+	if _, err := messages.Get(t.Context(), "Shop", selected.ID); !store.IsNotFound(err) {
+		t.Errorf("d didn't delete the selected message, Welcome Ana: Get = %v", err)
+	}
+	if left, _ := messages.List(t.Context(), "Shop", store.Filter{}); len(left) != 3 {
+		t.Errorf("%d messages left, want 3", len(left))
+	}
+}
+
+func TestAListForAnOlderFilterIsDropped(t *testing.T) {
+	m, _ := newTestModel(t)
+	m = press(t, m, "1")
+	stale := m.load(0)() // loaded without a filter
+
+	m = press(t, m, "/", "4", "2", "enter")
+	m = update(t, m, stale)
+	if got := len(m.inboxes[0].messages); got != 1 {
+		t.Errorf("after a stale list, the filtered tab shows %d messages, want 1", got)
+	}
+}
+
+func TestAMessageThatOpensAfterItsTabWasLeftStaysClosed(t *testing.T) {
+	m, _ := newTestModel(t)
+	m = press(t, m, "1")
+	read := m.read(m.inboxes[0].messages[0].ID)
+
+	m = press(t, m, "2")
+	m = update(t, m, read())
+	if m.reading != nil {
+		t.Errorf("Admin's tab opened %q from Shop", m.reading.Subject)
+	}
+}
+
 func TestPlainPrintsOneLinePerEvent(t *testing.T) {
 	at := time.Date(2026, 12, 17, 10, 0, 0, 0, time.Local)
 	sent := []events.Event{
