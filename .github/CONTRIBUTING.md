@@ -14,7 +14,7 @@ For major changes, please open an issue first describing what you want to add/ch
 
 ## Guidelines
 
-* Please ensure the coding style running `make fmt` and `make lint`.
+* Run `make fmt` and `make lint` to keep the coding style.
 * Write commit messages following [Conventional Commits](https://www.conventionalcommits.org).
 * Send a coherent commit history, making sure each individual commit in your pull request is meaningful.
 * You may need to [rebase](https://git-scm.com/book/en/v2/Git-Branching-Rebasing) to avoid merge conflicts.
@@ -25,8 +25,8 @@ For major changes, please open an issue first describing what you want to add/ch
 Clone your fork, then install the Go version in `go.mod` and the quality tools used by `make check`:
 
 * [golangci-lint](https://golangci-lint.run), at the version in `.golangci-lint-version`
-* [gohawk](https://github.com/kojah/gohawk)
-* [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)
+* [gohawk](https://github.com/kojah/gohawk), at the version in `.gohawk-version`
+* [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck), at the version in `.github/workflows/checks.yml`
 
 Build and run Mailnook from your checkout:
 

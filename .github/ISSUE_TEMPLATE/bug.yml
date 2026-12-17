@@ -22,7 +22,7 @@ body:
     attributes:
       label: Operating System
       description: Provide the operating system and version, and how you installed Mailnook.
-      placeholder: macOS 15.0 with the install script, Ubuntu 24.04 with Homebrew, Windows 11
+      placeholder: macOS 15.0 with the install script, Windows 11 with install.ps1
     validations:
       required: true
 
