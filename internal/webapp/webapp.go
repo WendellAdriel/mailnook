@@ -69,8 +69,6 @@ func New(options Options) (*laravel.App, error) {
 		// Nothing outlives the process, so a fresh key per run is enough to
 		// encrypt the framework's cookies.
 		"APP_KEY": crypt.GenerateKey(crypt.AES256CBC),
-		// Quitting shouldn't wait long for open live-update streams.
-		"SERVER_SHUTDOWN_TIMEOUT": "2",
 	})
 
 	cfg := config.FromEnv(env)

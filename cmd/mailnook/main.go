@@ -55,7 +55,7 @@ func start(ctx context.Context, settings cli.Settings) error {
 		return errors.Join(err, app.Close())
 	}
 
-	served := app.Serve(ctx, net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Web.Port)))
+	served := webapp.Serve(ctx, app, net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Web.Port)))
 
 	// Sessions in progress get a moment to finish before the store closes.
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
