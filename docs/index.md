@@ -4,7 +4,7 @@ layout: home
 hero:
   name: mailnook
   text: A local mail inbox for development and tests
-  tagline: Point your app's SMTP settings at Mailnook and read every email in a live terminal view and a web inbox. Built with Laravel Go, shipped as one binary that updates itself.
+  tagline: Point your app's SMTP settings at Mailnook and read every email in a live terminal view and a web inbox.
   image:
     src: /hero.webp
     alt: Mailnook

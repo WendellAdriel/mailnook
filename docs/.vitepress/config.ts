@@ -79,7 +79,7 @@ export default defineConfig({
       text: 'Edit this page on GitHub',
     },
     footer: {
-      message: 'Mailnook, built with Laravel Go. Released under the MIT License.',
+      message: 'Released under the MIT License.',
       copyright: 'Copyright © Wendell Adriel',
     },
   },
