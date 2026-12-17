@@ -53,7 +53,9 @@ type Header struct {
 type Attachment struct {
 	Filename    string
 	ContentType string
-	Content     []byte
+	// ContentID names an inline part that the HTML body shows with a cid: URL.
+	ContentID string
+	Content   []byte
 }
 
 // Parse reads raw. It never fails: a part it can't read is left out, and a
@@ -81,6 +83,7 @@ func Parse(raw []byte, envelope Envelope) Message {
 		msg.Attachments = append(msg.Attachments, Attachment{
 			Filename:    part.FileName,
 			ContentType: part.ContentType,
+			ContentID:   part.ContentID,
 			Content:     part.Content,
 		})
 	}

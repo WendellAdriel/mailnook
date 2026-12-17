@@ -70,7 +70,9 @@ type AttachmentInfo struct {
 	ID          int64  `json:"id"`
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type"`
-	Size        int    `json:"size"`
+	// ContentID is set for an inline part that the HTML body shows.
+	ContentID string `json:"content_id,omitempty" db:"content_id"`
+	Size      int    `json:"size"`
 }
 
 // Attachment is an attachment with its content.
@@ -162,8 +164,8 @@ func (s *Store) Save(ctx context.Context, inbox string, limit int, raw []byte, e
 			return 0, err
 		}
 		for _, a := range msg.Attachments {
-			if _, err := db.Exec(ctx, "insert into attachments (message_id, filename, content_type, content) values (?, ?, ?, ?)",
-				id, a.Filename, a.ContentType, a.Content); err != nil {
+			if _, err := db.Exec(ctx, "insert into attachments (message_id, filename, content_type, content_id, content) values (?, ?, ?, ?, ?)",
+				id, a.Filename, a.ContentType, a.ContentID, a.Content); err != nil {
 				return 0, err
 			}
 		}
@@ -244,7 +246,7 @@ func (s *Store) Get(ctx context.Context, inbox string, id int64) (Message, error
 	_ = json.Unmarshal([]byte(r.Headers), &msg.Headers) // Save wrote it from []message.Header.
 
 	msg.Attachments, err = db.Select[AttachmentInfo](ctx,
-		"select id, filename, content_type, length(content) as size from attachments where message_id = ? order by id", id)
+		"select id, filename, content_type, content_id, length(content) as size from attachments where message_id = ? order by id", id)
 	if err != nil {
 		return Message{}, fmt.Errorf("store: reading attachments of %d: %w", id, err)
 	}
@@ -255,7 +257,7 @@ func (s *Store) Get(ctx context.Context, inbox string, id int64) (Message, error
 // Attachment returns one attachment of the message id in inbox.
 func (s *Store) Attachment(ctx context.Context, inbox string, id, attachment int64) (Attachment, error) {
 	a, err := db.SelectOne[Attachment](s.conn.Context(ctx),
-		`select a.id, a.filename, a.content_type, length(a.content) as size, a.content
+		`select a.id, a.filename, a.content_type, a.content_id, length(a.content) as size, a.content
 		from attachments a join messages m on m.id = a.message_id
 		where m.inbox = ? and m.id = ? and a.id = ?`, inbox, id, attachment)
 

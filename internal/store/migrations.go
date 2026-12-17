@@ -41,6 +41,7 @@ func createAttachmentsTable(ctx context.Context) error {
 		table.ForeignID("message_id").Constrained().CascadeOnDelete()
 		table.String("filename")
 		table.String("content_type")
+		table.String("content_id")
 		table.Binary("content")
 	})
 }
