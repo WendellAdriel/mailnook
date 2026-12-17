@@ -11,7 +11,23 @@ import (
 	"time"
 
 	"github.com/jhillyerd/enmime/v2"
+	"github.com/jhillyerd/enmime/v2/mediatype"
 )
+
+// parser reads us-ascii text as UTF-8. A message with no Content-Type is
+// us-ascii by default, and enmime decodes that as Windows-1252, which turns
+// the UTF-8 an app writes without a header into mojibake. ASCII reads the
+// same either way.
+var parser = enmime.NewParser(enmime.SetCustomParseMediaType(
+	func(ctype string) (string, map[string]string, []string, error) {
+		mtype, params, invalid, err := mediatype.Parse(ctype)
+		if strings.EqualFold(params["charset"], "us-ascii") {
+			params["charset"] = "utf-8"
+		}
+
+		return mtype, params, invalid, err
+	},
+))
 
 // Envelope is what the SMTP session said about a message, apart from its
 // content: the MAIL FROM sender and the RCPT TO recipients.
@@ -63,7 +79,7 @@ type Attachment struct {
 // up in the inbox.
 func Parse(raw []byte, envelope Envelope) Message {
 	msg := Message{Size: len(raw), Headers: headers(raw)}
-	parsed, err := enmime.ReadEnvelope(bytes.NewReader(raw))
+	parsed, err := parser.ReadEnvelope(bytes.NewReader(raw))
 	if err != nil {
 		msg.From = Address{Address: envelope.From}
 		msg.Text = string(raw)

@@ -98,6 +98,11 @@ func TestParseKeepsBrokenMessagesReadable(t *testing.T) {
 			want: message.Message{From: message.Address{Address: "app@example.com"}, Subject: "Hi", Text: "body\r\n"},
 		},
 		{
+			name: "UTF-8 with no Content-Type",
+			raw:  "Subject: Hi\r\n\r\nolá\r\n",
+			want: message.Message{From: message.Address{Address: "app@example.com"}, Subject: "Hi", Text: "olá\r\n"},
+		},
+		{
 			name: "bad address header",
 			raw:  "From: not an address\r\nSubject: Hi\r\n\r\nbody\r\n",
 			want: message.Message{From: message.Address{Name: "not an address"}, Subject: "Hi", Text: "body\r\n"},
