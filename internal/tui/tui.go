@@ -344,7 +344,7 @@ func (m model) pressInInbox(name string) (tea.Model, tea.Cmd) {
 		case "esc", "backspace", "enter":
 			m.reading = nil
 		case "j", "down":
-			m.scroll++
+			m.scroll = min(m.scroll+1, m.maxScroll())
 		case "k", "up":
 			m.scroll = max(m.scroll-1, 0)
 		case "o":

@@ -21,9 +21,8 @@ var sparks = []rune(" ▁▂▃▄▅▆▇█")
 
 func (m model) View() tea.View {
 	p := m.theme.palette(m.dark)
-	header := m.header(p)
-	footer := m.footer(p)
-	height := max(m.height-lipgloss.Height(header)-lipgloss.Height(footer), 1)
+	header, footer := m.header(p), m.footer(p)
+	height := m.bodyHeight(header, footer)
 
 	var body string
 	switch {
@@ -44,6 +43,9 @@ func (m model) View() tea.View {
 		Width(m.width).Height(m.height).MaxWidth(m.width).MaxHeight(m.height)
 
 	v := tea.NewView(frame.Render(page))
+	// Styles end with a reset to the terminal's colors, so those become the
+	// theme's too.
+	v.BackgroundColor, v.ForegroundColor = lipgloss.Color(p.shell), lipgloss.Color(p.ink)
 	v.AltScreen = true
 	v.WindowTitle = m.title()
 
@@ -261,14 +263,41 @@ func (m model) listView(p palette, height int) string {
 	return lipgloss.NewStyle().Padding(1, 1, 0).Render(strings.Join(rows, "\n"))
 }
 
+func (m model) bodyHeight(header, footer string) int {
+	return max(m.height-lipgloss.Height(header)-lipgloss.Height(footer), 1)
+}
+
+// maxScroll is how far the open message scrolls before its last line shows
+// at the bottom.
+func (m model) maxScroll() int {
+	p := m.theme.palette(m.dark)
+	head, lines := m.reader(p)
+
+	return max(len(lines)-m.readerRoom(head, m.bodyHeight(m.header(p), m.footer(p))), 0)
+}
+
+func (m model) readerRoom(head []string, height int) int {
+	return max(height-len(head)-1, 1)
+}
+
 func (m model) readerView(p palette, height int) string {
+	head, lines := m.reader(p)
+	room := m.readerRoom(head, height)
+	start := min(m.scroll, max(len(lines)-room, 0))
+	shown := lines[start:min(start+room, len(lines))]
+
+	return lipgloss.NewStyle().Padding(1, 1, 0).Render(strings.Join(head, "\n") + "\n" + strings.Join(shown, "\n"))
+}
+
+// reader returns the open message's header lines and its wrapped text.
+func (m model) reader(p palette) (head, lines []string) {
 	msg := m.reading
 	width := max(m.width-2, 10)
 	subject := msg.Subject
 	if subject == "" {
 		subject = "(no subject)"
 	}
-	head := []string{fg(p.ink).Bold(true).Render(ansi.Truncate(subject, width, "…"))}
+	head = []string{fg(p.ink).Bold(true).Render(ansi.Truncate(subject, width, "…"))}
 	field := func(name, value string) {
 		if value != "" {
 			head = append(head, fg(p.muted).Render(fmt.Sprintf("%-8s", name))+ansi.Truncate(value, width-8, "…"))
@@ -295,12 +324,9 @@ func (m model) readerView(p palette, height int) string {
 	if strings.TrimSpace(text) == "" {
 		text = "This message has no text body. Press o to read its HTML in the browser."
 	}
-	lines := strings.Split(ansi.Wrap(strings.ReplaceAll(text, "\r\n", "\n"), width, " "), "\n")
-	room := max(height-len(head)-1, 1)
-	start := min(m.scroll, max(len(lines)-room, 0))
-	shown := lines[start:min(start+room, len(lines))]
+	lines = strings.Split(ansi.Wrap(strings.ReplaceAll(text, "\r\n", "\n"), width, " "), "\n")
 
-	return lipgloss.NewStyle().Padding(1, 1, 0).Render(strings.Join(head, "\n") + "\n" + strings.Join(shown, "\n"))
+	return head, lines
 }
 
 func (m model) helpView(p palette) string {
