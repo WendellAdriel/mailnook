@@ -31,7 +31,7 @@ Quit Mailnook with `q` in the terminal UI, or `Ctrl+C`. Both stop every listener
 | `--no-tui` | off | Prints one line per event instead of the terminal UI |
 | `--json` | off | Prints one JSON object per event |
 | `--open` | off | Opens the web inbox in the browser at start |
-| `--theme NAME` | `auto` | The terminal UI theme |
+| `--theme NAME` | `auto` | The terminal UI theme, over the one picked with `t` |
 | `--icons SET` | `nerd` | `nerd` for Nerd Font icons, or `plain` |
 | `--version` | | Prints the version |
 
