@@ -14,11 +14,13 @@ import (
 	"github.com/jhillyerd/enmime/v2/mediatype"
 )
 
-// parser reads us-ascii text as UTF-8. A message with no Content-Type is
+// parser decodes text in the charset the message declares, as the app sent
+// it, instead of guessing one, which also takes most of the time a save
+// spends. It reads us-ascii as UTF-8: a message with no Content-Type is
 // us-ascii by default, and enmime decodes that as Windows-1252, which turns
 // the UTF-8 an app writes without a header into mojibake. ASCII reads the
 // same either way.
-var parser = enmime.NewParser(enmime.SetCustomParseMediaType(
+var parser = enmime.NewParser(enmime.DisableCharacterDetection(true), enmime.SetCustomParseMediaType(
 	func(ctype string) (string, map[string]string, []string, error) {
 		mtype, params, invalid, err := mediatype.Parse(ctype)
 		if strings.EqualFold(params["charset"], "us-ascii") {
