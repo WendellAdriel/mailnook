@@ -148,7 +148,12 @@ func (s *server) waitForMessage(r *web.Request) *web.Response {
 				continue
 			}
 			msg, err := s.store.Get(r, inbox.Name, e.MessageID)
-			if err == nil && want.matches(msg.Summary) {
+			switch {
+			case store.IsNotFound(err):
+				// Deleted before it could be read.
+			case err != nil:
+				return web.Fail(err)
+			case want.matches(msg.Summary):
 				return web.JSON(msg)
 			}
 		}

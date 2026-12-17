@@ -61,6 +61,18 @@ func TestOnlyLocalHostNamesReachTheInbox(t *testing.T) {
 	}
 }
 
+func TestWaitAnswersAtOnceWhenAMessageAlreadyMatches(t *testing.T) {
+	app, messages := newApp(t)
+	save(t, messages, "Shop", "From: a@example.com\r\nTo: Ana <ana@example.com>\r\nSubject: Welcome Ana\r\n\r\nHi\r\n")
+	want := save(t, messages, "Shop", "From: a@example.com\r\nTo: Bea <bea@example.com>\r\nSubject: Welcome Bea\r\n\r\nHi\r\n")
+
+	res := get(t, app, "/api/inboxes/shop/wait?to=bea&subject=WELCOME&timeout=0")
+	var got store.Message
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || got.ID != want {
+		t.Errorf("wait = %d %s, want message %d", res.Code, res.Body, want)
+	}
+}
+
 func TestWaitAnswersWithTheMessageThatArrivesForIt(t *testing.T) {
 	app, messages := newApp(t)
 	save(t, messages, "Shop", "From: a@example.com\r\nTo: ana@example.com\r\nSubject: Welcome Ana\r\n\r\nHi\r\n")
@@ -68,7 +80,12 @@ func TestWaitAnswersWithTheMessageThatArrivesForIt(t *testing.T) {
 	done := make(chan *httptest.ResponseRecorder)
 	go func() { done <- get(t, app, "/api/inboxes/shop/wait?to=AUDIT@&subject=welcome&timeout=5s") }()
 
-	time.Sleep(50 * time.Millisecond)
+	// Nothing matches yet, so the wait is still open.
+	select {
+	case res := <-done:
+		t.Fatalf("wait answered %d %s before a message matched", res.Code, res.Body)
+	case <-time.After(100 * time.Millisecond):
+	}
 	save(t, messages, "Admin", "From: a@example.com\r\nTo: ana@example.com\r\nSubject: Welcome Bea\r\n\r\nHi\r\n", "audit@example.com")
 	save(t, messages, "Shop", "From: a@example.com\r\nTo: bea@example.com\r\nSubject: Receipt\r\n\r\nHi\r\n", "audit@example.com")
 	want := save(t, messages, "Shop", "From: a@example.com\r\nTo: bea@example.com\r\nSubject: Welcome Bea\r\n\r\nHi\r\n", "audit@example.com")

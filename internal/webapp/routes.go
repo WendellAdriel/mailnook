@@ -53,7 +53,8 @@ func (s *server) apiRoutes(route *routing.Router, _ *config.Config) {
 		route.Delete("/messages", s.clearMessages)
 		route.Get("/messages/{message}", s.readMessage)
 		route.Delete("/messages/{message}", s.removeMessage)
-		route.Get("/wait", s.waitForMessage)
+		// A wait may last a minute, past Laravel's 30-second default.
+		route.Timeout(time.Minute+5*time.Second).Get("/wait", s.waitForMessage)
 		route.Limits(web.Limits{Body: maxMessageSize + 1}).Post("/messages", s.deliverMessage)
 	})
 }
