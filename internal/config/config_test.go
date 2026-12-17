@@ -67,7 +67,7 @@ func TestLoadNamesTheFileLineAndKeyOfEveryProblem(t *testing.T) {
 inboxes:
   - name: Shop
     port: 2525
-  - name: shop
+  - name: shop!
     port: 2525
   - name: Admin
     port: 2526
@@ -80,7 +80,7 @@ inboxes:
 		t.Fatal("Load succeeded, want errors")
 	}
 	for _, want := range []string{
-		path + ":6: inboxes[1].name: Shop is already the name of another inbox",
+		path + ":6: inboxes[1].name: Shop and shop! share the web address /inboxes/shop: rename one",
 		path + ":7: inboxes[1].port: 2525 is already the SMTP port of inbox Shop",
 		path + ":9: inboxes[2].port: 2526 is already the web port",
 		path + ":10: inboxes[2].auth: set both username and password",
@@ -188,6 +188,19 @@ func TestLoadReportsSyntaxDuplicateAndZeroProblemsOnTheirOwnLines(t *testing.T) 
 			if err == nil || !strings.Contains(err.Error(), path+want) {
 				t.Errorf("Load(%q) error = %v, want it to contain %q", test.body, err, path+want)
 			}
+		}
+	}
+}
+
+func TestSlugKeepsLettersAndNumbersJoinedByDashes(t *testing.T) {
+	for name, want := range map[string]string{
+		"Inbox 1":           "inbox-1",
+		"  Shop -- Orders!": "shop-orders",
+		"Ünïcode_Tests":     "ünïcode-tests",
+		"!!!":               "",
+	} {
+		if got := (config.Inbox{Name: name}).Slug(); got != want {
+			t.Errorf("Slug of %q = %q, want %q", name, got, want)
 		}
 	}
 }

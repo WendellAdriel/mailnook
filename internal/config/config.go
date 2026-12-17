@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // The defaults Mailnook runs with when neither the file nor a flag sets a
@@ -53,6 +54,27 @@ type Inbox struct {
 	// login or none is accepted.
 	Auth        *Auth `yaml:"auth"`
 	MaxMessages int   `yaml:"max_messages"`
+}
+
+// Slug returns the inbox's name as it appears in web addresses: lowercase
+// letters and numbers, with a dash for each run of anything else, so "Inbox 1"
+// becomes inbox-1.
+func (i Inbox) Slug() string {
+	var slug strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(i.Name) {
+		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
+			dash = slug.Len() > 0
+			continue
+		}
+		if dash {
+			slug.WriteByte('-')
+			dash = false
+		}
+		slug.WriteRune(r)
+	}
+
+	return slug.String()
 }
 
 // Auth is the login an inbox requires.
@@ -170,14 +192,16 @@ func (c *Config) problems() problems {
 	names := map[string]string{}
 	ports := map[int]string{}
 	for i, inbox := range c.Inboxes {
-		name := strings.TrimSpace(inbox.Name)
-		switch first, taken := names[strings.ToLower(name)]; {
+		name, slug := strings.TrimSpace(inbox.Name), inbox.Slug()
+		switch first, taken := names[slug]; {
 		case name == "":
 			ps.add("give the inbox a name", "inboxes", i, "name")
+		case slug == "":
+			ps.add("use at least one letter or number in the name", "inboxes", i, "name")
 		case taken:
-			ps.add(first+" is already the name of another inbox", "inboxes", i, "name")
+			ps.add(fmt.Sprintf("%s and %s share the web address /inboxes/%s: rename one", first, name, slug), "inboxes", i, "name")
 		default:
-			names[strings.ToLower(name)] = name
+			names[slug] = name
 		}
 
 		switch first, taken := ports[inbox.Port]; {
