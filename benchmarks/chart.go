@@ -27,7 +27,7 @@ const (
 
 // series are the tools each card compares, in the order their bars stack.
 var series = []struct{ name, color string }{
-	{"Mailnook", "#FF6B4A"},
+	{"Mailnook in memory", "#FF6B4A"},
 	{"Mailnook on disk", "#C6F432"},
 	{"Mailpit", "#7C8494"},
 }
@@ -46,14 +46,14 @@ func chart(pattern, dir string) error {
 		return err
 	}
 	first := runs[0]
-	note := fmt.Sprintf("Median of %d runs. %d CPUs, %s. Mailnook %s, Mailpit %s.",
+	note := fmt.Sprintf("Median of %d runs. %d CPUs, %s. Mailnook %s, Mailpit %s, which stores on disk.",
 		len(runs), first.CPUs, first.Platform, first.Versions["Mailnook"], first.Versions["Mailpit"])
 	pick := func(label string, value func(Result) float64) row {
 		r := row{label: label, values: map[string]float64{}}
 		for _, s := range series {
 			var all []float64
 			for _, run := range runs {
-				if result, ok := run.Results[s.name]; ok {
+				if result, ok := run.Results[resultName(s.name)]; ok {
 					all = append(all, value(result))
 				}
 			}
@@ -73,7 +73,7 @@ func chart(pattern, dir string) error {
 	cards := map[string]string{
 		"throughput.svg": card("SMTP messages per second, higher is better", note, throughput,
 			func(v float64) string { return fmt.Sprintf("%.0f/s", v) }),
-		"delay.svg": card("From SMTP accept to listed in the API, lower is better", note,
+		"delay.svg": card("From SMTP accept to newest in the API list, lower is better", note,
 			[]row{pick("delivery delay", func(r Result) float64 { return r.DelayMS })},
 			func(v float64) string { return fmt.Sprintf("%.1f ms", v) }),
 		"footprint.svg": card("Start time, memory and size, lower is better", note, []row{
@@ -93,6 +93,16 @@ func chart(pattern, dir string) error {
 	}
 
 	return nil
+}
+
+// resultName is the name run stores a series under: the default Mailnook
+// run keeps mail in memory.
+func resultName(series string) string {
+	if series == "Mailnook in memory" {
+		return "Mailnook"
+	}
+
+	return series
 }
 
 func readRuns(pattern string) ([]Run, error) {

@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/smtp"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +20,9 @@ import (
 	"sync"
 	"time"
 )
+
+// client gives up on a tool that stops answering instead of hanging the run.
+var client = &http.Client{Timeout: 10 * time.Second}
 
 // Concurrency is how many senders deliver at once in each throughput test.
 var Concurrency = []int{1, 10, 50}
@@ -48,7 +50,7 @@ type Result struct {
 	// Throughput is messages per second by number of senders.
 	Throughput map[int]float64 `json:"throughput"`
 	// DelayMS is the median time from the SMTP server accepting a message
-	// to its API listing it.
+	// to its API listing it as the newest.
 	DelayMS  float64 `json:"delay_ms"`
 	StartMS  float64 `json:"start_ms"`
 	IdleMB   float64 `json:"idle_mb"`
@@ -61,10 +63,11 @@ type target struct {
 	name   string
 	binary string
 	args   func(smtpPort, webPort int) []string
-	// count returns how many messages the tool holds.
+	// count returns how many messages the tool stores.
 	count func(ctx context.Context, web string) (int, error)
-	// find reports whether a message with subject is listed.
-	find func(ctx context.Context, web, subject string) (bool, error)
+	// newest returns the subject of the newest message listed, through the
+	// same plain list call for both tools, so neither pays for a search.
+	newest func(ctx context.Context, web string) (string, error)
 	// storage, when set, is the flag that keeps mail in a folder.
 	storage string
 }
@@ -122,18 +125,24 @@ func mailnookTarget(binary string) target {
 				"--web-port", strconv.Itoa(webPort), "--max-messages", strconv.Itoa(loaded)}
 		},
 		count: func(ctx context.Context, web string) (int, error) {
-			var stats struct {
-				Total struct {
-					Received int `json:"received"`
-				} `json:"total"`
+			var inboxes []struct {
+				Total int `json:"total"`
 			}
-			err := getJSON(ctx, web+"/api/stats", &stats)
-			return stats.Total.Received, err
+			err := getJSON(ctx, web+"/api/inboxes", &inboxes)
+			if len(inboxes) == 0 {
+				return 0, err
+			}
+			return inboxes[0].Total, err
 		},
-		find: func(ctx context.Context, web, subject string) (bool, error) {
-			var list []json.RawMessage
-			err := getJSON(ctx, web+"/api/inboxes/inbox-1/messages?limit=1&search="+url.QueryEscape(subject), &list)
-			return len(list) > 0, err
+		newest: func(ctx context.Context, web string) (string, error) {
+			var list []struct {
+				Subject string `json:"subject"`
+			}
+			err := getJSON(ctx, web+"/api/inboxes/inbox-1/messages?limit=1", &list)
+			if len(list) == 0 {
+				return "", err
+			}
+			return list[0].Subject, err
 		},
 	}
 }
@@ -153,12 +162,17 @@ func mailpitTarget(binary string) target {
 			err := getJSON(ctx, web+"/api/v1/messages?limit=1", &list)
 			return list.Total, err
 		},
-		find: func(ctx context.Context, web, subject string) (bool, error) {
-			var found struct {
-				Count int `json:"messages_count"`
+		newest: func(ctx context.Context, web string) (string, error) {
+			var list struct {
+				Messages []struct {
+					Subject string `json:"Subject"`
+				} `json:"messages"`
 			}
-			err := getJSON(ctx, web+"/api/v1/search?limit=1&query="+url.QueryEscape(`subject:"`+subject+`"`), &found)
-			return found.Count > 0, err
+			err := getJSON(ctx, web+"/api/v1/messages?limit=1", &list)
+			if len(list.Messages) == 0 {
+				return "", err
+			}
+			return list.Messages[0].Subject, err
 		},
 	}
 }
@@ -326,11 +340,11 @@ func delay(ctx context.Context, t target, addr, web string) (float64, error) {
 	err := send(addr, probes, func(n int) string { current = subject(n); return current }, func(_ int, at time.Time) error {
 		deadline := at.Add(10 * time.Second)
 		for {
-			found, err := t.find(ctx, web, current)
+			newest, err := t.newest(ctx, web)
 			if err != nil {
 				return err
 			}
-			if found {
+			if newest == current {
 				times = append(times, milliseconds(time.Since(at)))
 				return nil
 			}
@@ -394,7 +408,7 @@ func get(ctx context.Context, link string) (*http.Response, error) {
 		return nil, err
 	}
 
-	return http.DefaultClient.Do(req) //nolint:gosec // The tool's own address.
+	return client.Do(req) //nolint:gosec // The tool's own address.
 }
 
 func getJSON(ctx context.Context, link string, into any) error {
@@ -441,8 +455,12 @@ func median(values []float64) float64 {
 		return 0
 	}
 	sorted := slices.Sorted(slices.Values(values))
+	middle := len(sorted) / 2
+	if len(sorted)%2 == 0 {
+		return (sorted[middle-1] + sorted[middle]) / 2
+	}
 
-	return sorted[len(sorted)/2]
+	return sorted[middle]
 }
 
 func milliseconds(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
