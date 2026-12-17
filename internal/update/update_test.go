@@ -1,0 +1,221 @@
+package update_test
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/WendellAdriel/mailnook/internal/update"
+)
+
+const asset = "mailnook_linux_amd64"
+
+// github serves a release list with one binary per tag, and checksums.txt
+// lines from sums, which tests change to break a release.
+type github struct {
+	*httptest.Server
+	binaries map[string]string
+	sums     map[string]string
+}
+
+func newGitHub(t *testing.T, tags map[string]bool, binaries map[string]string) *github {
+	t.Helper()
+	g := &github{binaries: binaries, sums: map[string]string{}}
+	for tag, binary := range binaries {
+		g.sums[tag] = fmt.Sprintf("%x", sha256.Sum256([]byte(binary)))
+	}
+	mux := http.NewServeMux()
+	g.Server = httptest.NewServer(mux)
+	t.Cleanup(g.Close)
+
+	mux.HandleFunc("GET /releases", func(w http.ResponseWriter, _ *http.Request) {
+		type file struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		}
+		var list []map[string]any
+		for tag, prerelease := range tags {
+			list = append(list, map[string]any{"tag_name": tag, "prerelease": prerelease, "assets": []file{
+				{asset, g.URL + "/download/" + tag + "/" + asset},
+				{"checksums.txt", g.URL + "/download/" + tag + "/checksums.txt"},
+			}})
+		}
+		_ = json.NewEncoder(w).Encode(list)
+	})
+	mux.HandleFunc("GET /download/{tag}/{file}", func(w http.ResponseWriter, r *http.Request) {
+		tag := r.PathValue("tag")
+		if r.PathValue("file") == "checksums.txt" {
+			_, _ = fmt.Fprintf(w, "%s  %s\n", g.sums[tag], asset)
+			return
+		}
+		_, _ = w.Write([]byte(g.binaries[tag]))
+	})
+
+	return g
+}
+
+func newUpdater(t *testing.T, g *github, installed string) *update.Updater {
+	t.Helper()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "bin", "mailnook")
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(installed), 0o700); err != nil { //nolint:gosec // A test binary.
+		t.Fatal(err)
+	}
+
+	return &update.Updater{Client: g.Client(), API: g.URL, Dir: filepath.Join(dir, "config"), Asset: asset, Target: target}
+}
+
+func installed(t *testing.T, u *update.Updater) string {
+	t.Helper()
+	data, err := os.ReadFile(u.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(data)
+}
+
+func TestCheckFindsTheNewestReleaseOnTheStoredChannel(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.2.0": false, "v0.3.0-rc.1": true}, nil)
+	u := newUpdater(t, g, "")
+
+	tests := []struct{ channel, current, want string }{
+		{update.Stable, "v0.1.0", "v0.2.0"},
+		{update.Stable, "v0.2.0", ""},
+		{update.Preview, "v0.2.0", "v0.3.0-rc.1"},
+		{update.Preview, "v0.3.0-rc.1", ""},
+	}
+	for _, test := range tests {
+		if err := u.SetChannel(test.channel); err != nil {
+			t.Fatal(err)
+		}
+		got, err := u.Check(t.Context(), test.current)
+		if err != nil || got != test.want {
+			t.Errorf("Check(%s) on %s = %q, %v; want %q", test.current, test.channel, got, err, test.want)
+		}
+	}
+	if _, err := u.Check(t.Context(), "dev"); !errors.Is(err, update.ErrDevelopmentBuild) {
+		t.Errorf("Check(dev) = %v, want ErrDevelopmentBuild", err)
+	}
+}
+
+func TestInstallReplacesTheBinaryAndRollbackRestoresIt(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.2.0": false}, map[string]string{"v0.1.0": "old", "v0.2.0": "new"})
+	u := newUpdater(t, g, "old")
+	releases, err := u.Releases(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _ := update.Find(releases, "v0.2.0")
+
+	backedUp, err := u.Install(t.Context(), next, "v0.1.0")
+	if err != nil || !backedUp {
+		t.Fatalf("Install = %v, %v; want a backup and no error", backedUp, err)
+	}
+	if got := installed(t, u); got != "new" {
+		t.Errorf("after Install the binary is %q, want new", got)
+	}
+
+	version, err := u.Rollback(t.Context())
+	if err != nil || version != "v0.1.0" {
+		t.Fatalf("Rollback = %q, %v; want v0.1.0", version, err)
+	}
+	if got := installed(t, u); got != "old" {
+		t.Errorf("after Rollback the binary is %q, want old", got)
+	}
+	if _, err := u.Rollback(t.Context()); !errors.Is(err, update.ErrNoBackup) {
+		t.Errorf("a second Rollback = %v, want ErrNoBackup", err)
+	}
+}
+
+func TestADownloadThatDoesNotMatchItsChecksumLeavesTheBinaryAlone(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.2.0": false}, map[string]string{"v0.2.0": "new"})
+	g.sums["v0.2.0"] = fmt.Sprintf("%x", sha256.Sum256([]byte("something else")))
+	u := newUpdater(t, g, "old")
+	releases, err := u.Releases(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = u.Install(t.Context(), releases[0], "v0.1.0")
+	if _, ok := errors.AsType[*update.ChecksumError](err); !ok {
+		t.Fatalf("Install = %v, want a ChecksumError", err)
+	}
+	if got := installed(t, u); got != "old" {
+		t.Errorf("the binary is %q after a failed update, want old", got)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(u.Target))
+	if len(entries) != 1 {
+		t.Errorf("the install folder holds %d files after a failed update, want only the binary", len(entries))
+	}
+}
+
+func TestARollbackRefusesABackupThatChanged(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.2.0": false}, map[string]string{"v0.1.0": "old", "v0.2.0": "new"})
+	u := newUpdater(t, g, "old")
+	releases, _ := u.Releases(t.Context())
+	next, _ := update.Find(releases, "v0.2.0")
+	if _, err := u.Install(t.Context(), next, "v0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(u.Backup("v0.1.0"), []byte("tampered"), 0o700); err != nil { //nolint:gosec // A test binary.
+		t.Fatal(err)
+	}
+
+	if _, err := u.Rollback(t.Context()); err == nil {
+		t.Fatal("Rollback restored a backup that doesn't match its checksums.txt")
+	}
+	if got := installed(t, u); got != "new" {
+		t.Errorf("the binary is %q after a refused rollback, want new", got)
+	}
+}
+
+func TestHomebrewInstallsPointToBrew(t *testing.T) {
+	u := &update.Updater{Target: "/opt/homebrew/Cellar/mailnook/0.1.0/bin/mailnook"}
+	if _, ok := errors.AsType[*update.HomebrewError](u.CheckWritable()); !ok {
+		t.Errorf("CheckWritable = %v, want a HomebrewError", u.CheckWritable())
+	}
+}
+
+func TestRunInstallsTheRequestedReleaseAndStoresTheChannel(t *testing.T) {
+	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.2.0": false, "v0.3.0-rc.1": true},
+		map[string]string{"v0.1.0": "one", "v0.2.0": "two", "v0.3.0-rc.1": "three"})
+	u := newUpdater(t, g, "two")
+	var out strings.Builder
+
+	if err := u.Run(t.Context(), &out, "v0.2.0", update.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(t.Context(), &out, "v0.2.0", update.Options{Version: "0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := installed(t, u); got != "one" {
+		t.Errorf("after asking for 0.1.0 the binary is %q, want one", got)
+	}
+	if err := u.Run(t.Context(), &out, "v0.1.0", update.Options{Channel: update.Preview}); err != nil {
+		t.Fatal(err)
+	}
+	if got := installed(t, u); got != "three" || u.Channel() != update.Preview {
+		t.Errorf("after --preview the binary is %q on %s, want three on preview", got, u.Channel())
+	}
+
+	want := "Mailnook v0.2.0 is the latest stable release.\n" +
+		"Updated Mailnook v0.2.0 → v0.1.0.\nRoll back with: mailnook update --rollback\n" +
+		"Updated Mailnook v0.1.0 → v0.3.0-rc.1.\nRoll back with: mailnook update --rollback\n"
+	if out.String() != want {
+		t.Errorf("Run printed:\n%s\nwant:\n%s", out.String(), want)
+	}
+	if err := u.Run(t.Context(), &out, "v0.3.0-rc.1", update.Options{Version: "v9.9.9"}); err == nil {
+		t.Error("Run installed a release that doesn't exist")
+	}
+}

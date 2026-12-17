@@ -126,7 +126,8 @@ func TestInitWritesTheTemplateOnce(t *testing.T) {
 
 func TestBadUsageExitsWithTwo(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"--inboxes=0"}, {"--nope"}, {"serve"}, {"--web-port=70000"}, {"--web-port=0"}, {"--theme=purple"}, {"--icons=emoji"}} {
+	for _, args := range [][]string{{"--inboxes=0"}, {"--nope"}, {"serve"}, {"--web-port=70000"}, {"--web-port=0"}, {"--theme=purple"}, {"--icons=emoji"},
+		{"update", "--stable", "--preview"}, {"update", "--rollback", "v0.1.0"}, {"update", "v0.1.0", "v0.2.0"}, {"update", "--nope"}} {
 		_, out, code := run(t, args...)
 		if code != 2 || out == "" {
 			t.Errorf("%v: exit %d, output %q; want exit 2 with a message", args, code, out)

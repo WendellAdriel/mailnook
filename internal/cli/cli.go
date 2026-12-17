@@ -15,6 +15,7 @@ import (
 
 	"github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/tui"
+	"github.com/WendellAdriel/mailnook/internal/update"
 	"github.com/WendellAdriel/mailnook/internal/version"
 )
 
@@ -49,6 +50,7 @@ const usage = `Mailnook, a local mail inbox for development and tests.
 Usage:
   mailnook [flags]      Start the inboxes, the web UI and the terminal UI
   mailnook init         Write a commented mailnook.yaml in this folder
+  mailnook update       Install the newest release (see mailnook update --help)
   mailnook help         Show this help
 
 Flags:
@@ -93,6 +95,8 @@ func run(ctx context.Context, args []string, stdout io.Writer, start Start) erro
 		switch args[0] {
 		case "init":
 			return initFile(stdout, args[1:])
+		case "update":
+			return selfUpdate(ctx, stdout, args[1:])
 		case "help":
 			_, err := io.WriteString(stdout, usage)
 			return err
@@ -140,6 +144,58 @@ func initFile(stdout io.Writer, args []string) error {
 
 	_, err = fmt.Fprintf(stdout, "Wrote %s. Edit its inboxes, then run mailnook.\n", config.FileName)
 	return err
+}
+
+const updateUsage = `Install a Mailnook release over this binary.
+
+Usage:
+  mailnook update [flags] [VERSION]
+
+Without VERSION it installs the newest release on the update channel. The
+replaced binary is kept, so --rollback can bring it back.
+
+Flags:
+  --stable      Update from stable releases, now and later (the default)
+  --preview     Update from previews too, now and later
+  --rollback    Go back to the binary the last update replaced
+`
+
+func selfUpdate(ctx context.Context, stdout io.Writer, args []string) error {
+	var opts update.Options
+	var stable, preview bool
+	set := flag.NewFlagSet("update", flag.ContinueOnError)
+	set.SetOutput(io.Discard)
+	set.BoolVar(&stable, "stable", false, "")
+	set.BoolVar(&preview, "preview", false, "")
+	set.BoolVar(&opts.Rollback, "rollback", false, "")
+	err := set.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		_, err := io.WriteString(stdout, updateUsage)
+		return err
+	case err != nil:
+		return usagef("%w", err)
+	case set.NArg() > 1:
+		return usagef("update takes one version at most")
+	case stable && preview:
+		return usagef("choose --stable or --preview, not both")
+	case opts.Rollback && set.NArg() > 0:
+		return usagef("--rollback restores the last binary, so it takes no version")
+	}
+	opts.Version = set.Arg(0)
+	if stable {
+		opts.Channel = update.Stable
+	}
+	if preview {
+		opts.Channel = update.Preview
+	}
+
+	updater, err := update.New()
+	if err != nil {
+		return err
+	}
+
+	return updater.Run(ctx, stdout, version.Current(), opts)
 }
 
 type flags struct {
