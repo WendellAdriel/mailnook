@@ -23,8 +23,8 @@ These results come from a Linux machine with 2 CPUs, Mailnook v0.1.0 built with 
 | Messages per second, 10 senders | 2,617 | 1,230 | 2,219 |
 | Messages per second, 50 senders | 2,066 | 1,372 | 2,459 |
 | Delay before a message shows up | 0.4 ms | 0.5 ms | 1.1 ms |
-| Memory with 10,000 messages | 116 MB | 43 MB | 33 MB |
-| Start time | 16 ms | 20 ms | 22 ms |
+| Memory with 10,000 messages | 117 MB | 47 MB | 32 MB |
+| Start time | 16 ms | 19 ms | 22 ms |
 | Binary size | 40 MB | 40 MB | 28 MB |
 
 ## What the benchmark measures
@@ -43,13 +43,13 @@ The benchmark runs three times. The table and charts show the median of the thre
 
 With 50 senders, Mailpit takes about 20% more messages per second than Mailnook in memory. On disk, Mailnook trails at 10 and 50 senders too, since every message waits for its turn to write to SQLite.
 
-Mailnook in memory holds every message in an in-memory SQLite database, so 10,000 messages take 116 MB. On disk, it takes 43 MB, close to Mailpit's 33 MB. Set a [storage folder](/guide/inboxes#keeping-mail) when you keep many messages around.
+Mailnook in memory holds every message in an in-memory SQLite database, so 10,000 messages take 117 MB. On disk, it takes 47 MB, against Mailpit's 32 MB. Set a [storage folder](/guide/inboxes#keeping-mail) when you keep many messages around.
 
 The binary is 40 MB, against Mailpit's 28 MB, because it carries the terminal UI and the Laravel Go web stack.
 
 ## Running the benchmarks
 
-The benchmarks live in the repository's `benchmarks` directory. `run.sh` downloads Mailpit, builds Mailnook, runs three rounds, and redraws the cards in `art/`. It needs Go and Linux, which reports each process's memory:
+The benchmarks live in the repository's `benchmarks` directory. `run.sh` downloads Mailpit, builds Mailnook, runs three rounds, and redraws the cards in `art/` and `docs/public/benchmarks/`. It needs Go and Linux, which reports each process's memory:
 
 ```shell
 ./benchmarks/run.sh

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Benchmarks Mailnook against Mailpit on this machine, three runs kept in
-# results/, and redraws the cards in art/ from each measurement's median. Needs Go and Linux, which
-# reports each process's memory in /proc.
+# results/, and redraws the cards in art/ and docs/public/benchmarks/ from
+# each measurement's median. Needs Go and Linux, which reports each
+# process's memory in /proc.
 set -euo pipefail
 
 mailpit_version=${MAILPIT_VERSION:-v1.35.1}
