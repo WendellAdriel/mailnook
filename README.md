@@ -14,10 +14,6 @@
     <a href="LICENSE.md"><img src="https://img.shields.io/github/license/WendellAdriel/mailnook?style=flat-square" alt="License"></a>
 </p>
 
-<p align="center">
-    <img src="art/mailnook-hero.png" alt="Mailnook" width="720"/>
-</p>
-
 Point your app's SMTP settings at Mailnook and read every email in a live terminal view and a web inbox. Mailnook runs one inbox per port, so each app or parallel test suite gets its own, and ships as one binary that updates itself.
 
 ## Installation
