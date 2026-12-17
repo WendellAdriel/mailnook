@@ -178,8 +178,9 @@ func (m match) matches(msg store.Summary) bool {
 }
 
 // deliverMessage stores a raw message sent over HTTP, for apps that can't
-// speak SMTP, with each ?bcc= as a hidden recipient. Requiring message/rfc822 keeps a web page from posting mail
-// here, since a browser must ask first before sending that type elsewhere.
+// speak SMTP, with each ?bcc= as a hidden recipient. Requiring message/rfc822
+// keeps a web page from posting mail here, since a browser must ask first
+// before sending that type to another site.
 func (s *server) deliverMessage(r *web.Request) *web.Response {
 	inbox, res := s.inbox(r)
 	if res != nil {
