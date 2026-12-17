@@ -187,16 +187,9 @@ func TestPlainPrintsOneLinePerEvent(t *testing.T) {
 		for _, e := range sent {
 			received <- e
 		}
+		close(received)
 		var out bytes.Buffer
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error)
-		go func() { done <- printEvents(ctx, &out, received, asJSON) }()
-		for len(received) > 0 {
-			time.Sleep(time.Millisecond)
-		}
-		time.Sleep(10 * time.Millisecond)
-		cancel()
-		if err := <-done; err != nil {
+		if err := printEvents(t.Context(), &out, received, asJSON); err != nil {
 			t.Fatal(err)
 		}
 

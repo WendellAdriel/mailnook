@@ -51,7 +51,10 @@ func printEvents(ctx context.Context, w io.Writer, received <-chan events.Event,
 		select {
 		case <-ctx.Done():
 			return nil
-		case e := <-received:
+		case e, ok := <-received:
+			if !ok {
+				return nil
+			}
 			var err error
 			if asJSON {
 				err = encoder.Encode(e)

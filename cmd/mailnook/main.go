@@ -93,9 +93,15 @@ func show(ctx context.Context, settings cli.Settings, options tui.Options) error
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
-	if settings.Plain || os.Getenv("CI") != "" || !term.IsTerminal(int(os.Stdout.Fd())) { //nolint:gosec // A file descriptor fits in an int.
+	if settings.Plain || inCI() || !term.IsTerminal(int(os.Stdout.Fd())) { //nolint:gosec // A file descriptor fits in an int.
 		return tui.Plain(ctx, os.Stdout, options, settings.JSON)
 	}
 
 	return tui.Run(ctx, options)
+}
+
+// inCI reports whether CI is set, as CI services set it, to anything but false.
+func inCI() bool {
+	ci := os.Getenv("CI")
+	return ci != "" && ci != "false" && ci != "0"
 }

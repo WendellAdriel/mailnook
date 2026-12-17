@@ -24,7 +24,8 @@ func Open(ctx context.Context, link string) error {
 	case "windows":
 		opener, args = "rundll32.exe", []string{"url.dll,FileProtocolHandler", u.String()}
 	}
-	cmd := exec.CommandContext(ctx, opener, args...) // #nosec G204 -- the system's own opener, with a checked web address.
+	// The opener may still be starting the browser when Mailnook quits.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), opener, args...) // #nosec G204 -- the system's own opener, with a checked web address.
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("browser: opening %s: %w", u, err)
 	}
