@@ -1,6 +1,7 @@
 package smtpd_test
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
 	"net"
@@ -228,4 +229,127 @@ func FuzzSession(f *testing.F) {
 			t.Fatalf("no greeting after the input: %v", err)
 		}
 	})
+}
+
+func TestListenWithABusySecondPortFailsWithoutHanging(t *testing.T) {
+	var lc net.ListenConfig
+	busy, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = busy.Close() })
+	s, _ := store.New(t.Context(), "", &events.Hub{})
+	t.Cleanup(func() { _ = s.Close() })
+
+	failed := make(chan error, 1)
+	go func() {
+		_, err := smtpd.Listen(t.Context(), smtpd.Options{
+			Host:    "127.0.0.1",
+			Inboxes: []config.Inbox{{Name: "Shop", Port: 0}, {Name: "Admin", Port: busy.Addr().(*net.TCPAddr).Port}},
+			Store:   s,
+			Hub:     &events.Hub{},
+		})
+		failed <- err
+	}()
+	select {
+	case err := <-failed:
+		if err == nil || !strings.Contains(err.Error(), "inbox Admin") {
+			t.Errorf("Listen = %v, want an error naming inbox Admin", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Listen hung closing the inboxes it had started")
+	}
+}
+
+func TestShutdownRightAfterListenReturns(t *testing.T) {
+	s, _ := store.New(t.Context(), "", &events.Hub{})
+	t.Cleanup(func() { _ = s.Close() })
+	for range 100 {
+		server, err := smtpd.Listen(t.Context(), smtpd.Options{Host: "127.0.0.1", Inboxes: []config.Inbox{{Name: "Shop"}}, Store: s, Hub: &events.Hub{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			_ = server.Shutdown(ctx)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("Shutdown hung")
+		}
+	}
+}
+
+func TestShutdownClosesSessionsStillOpenAtTheDeadline(t *testing.T) {
+	hub := &events.Hub{}
+	s, _ := store.New(t.Context(), "", hub)
+	t.Cleanup(func() { _ = s.Close() })
+	server, err := smtpd.Listen(t.Context(), smtpd.Options{Host: "127.0.0.1", Inboxes: []config.Inbox{{Name: "Shop"}}, Store: s, Hub: hub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := dial(t, server.Addrs()["Shop"])
+	conn.expect(t, 220, "")
+	conn.send(t, "EHLO test")
+	conn.expect(t, 250, "")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+
+	conn.send(t, "NOOP")
+	if _, _, err := conn.ReadResponse(250); err == nil {
+		t.Error("the session still answers after Shutdown's deadline")
+	}
+}
+
+func TestSessionsAreCutOffAfterTheirMaximumEvenBeforeGreeting(t *testing.T) {
+	f := start(t, smtpd.Limits{MaxSession: 300 * time.Millisecond}, config.Inbox{Name: "Shop"})
+	conn := dial(t, f.addrs["Shop"])
+	conn.expect(t, 220, "")
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := conn.PrintfLine("NOOP"); err != nil {
+			return
+		}
+		if _, _, err := conn.ReadResponse(250); err != nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("the session outlived its maximum")
+}
+
+func TestRefusedSessionsPublishWhy(t *testing.T) {
+	f := start(t, smtpd.Limits{MaxMessageBytes: 100}, config.Inbox{Name: "Shop"}, config.Inbox{Name: "Admin", Auth: &config.Auth{Username: "a", Password: "b"}})
+
+	conn := dial(t, f.addrs["Shop"])
+	conn.expect(t, 220, "")
+	conn.send(t, "EHLO test")
+	conn.expect(t, 250, "")
+	conn.send(t, "MAIL FROM:<a@example.com>")
+	conn.expect(t, 250, "")
+	conn.send(t, "RCPT TO:<b@example.com>")
+	conn.expect(t, 250, "")
+	conn.send(t, "BDAT 200 LAST")
+	if _, err := conn.W.WriteString(strings.Repeat("x", 200)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.W.Flush()
+	if _, _, err := conn.ReadResponse(250); err == nil {
+		t.Error("a BDAT message over the size limit was accepted")
+	}
+	if e := f.next(t, events.SessionFailed); !strings.Contains(e.Reason, "size") {
+		t.Errorf("BDAT failure reason = %q, want a size failure", e.Reason)
+	}
+
+	_ = smtp.SendMail(f.addrs["Admin"], nil, "a@example.com", []string{"b@example.com"}, []byte(body))
+	if e := f.next(t, events.SessionFailed); e.Inbox != "Admin" || !strings.Contains(e.Reason, "logging in") {
+		t.Errorf("no-login failure = %+v, want one in Admin", e)
+	}
 }

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
-	"errors"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/emersion/go-sasl"
@@ -18,26 +18,20 @@ import (
 )
 
 type backend struct {
-	inbox      config.Inbox
-	store      *store.Store
-	hub        *events.Hub
-	maxSession time.Duration
+	inbox    config.Inbox
+	store    *store.Store
+	hub      *events.Hub
+	logger   *slog.Logger
+	maxBytes int64
 }
 
 func (b *backend) NewSession(c *smtp.Conn) (smtp.Session, error) {
-	conn := c.Conn()
-	s := &session{backend: b, remote: conn.RemoteAddr().String()}
-	// go-smtp only times out idle reads, so a slow client that keeps
-	// sending is cut off here.
-	s.cutoff = time.AfterFunc(b.maxSession, func() { _ = conn.Close() })
-
-	return s, nil
+	return &session{backend: b, remote: c.Conn().RemoteAddr().String()}, nil
 }
 
 type session struct {
 	*backend
 	remote string
-	cutoff *time.Timer
 	authed bool
 	from   string
 	to     []string
@@ -95,15 +89,18 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 
 func (s *session) Data(r io.Reader) error {
 	var raw bytes.Buffer
-	if _, err := raw.ReadFrom(r); err != nil {
-		if errors.Is(err, smtp.ErrDataTooLarge) {
-			s.fail("message over the size limit")
-		}
+	// One byte past the limit tells a message at the limit from one over it.
+	if _, err := raw.ReadFrom(io.LimitReader(r, s.maxBytes+1)); err != nil {
 		return err
+	}
+	if int64(raw.Len()) > s.maxBytes {
+		s.fail("message over the size limit")
+		return smtp.ErrDataTooLarge
 	}
 
 	_, err := s.store.Save(context.Background(), s.inbox.Name, s.inbox.MaxMessages, raw.Bytes(), message.Envelope{From: s.from, To: s.to})
 	if err != nil {
+		s.logger.Warn("storing a message", "inbox", s.inbox.Name, "error", err)
 		s.fail("couldn't store the message")
 		return &smtp.SMTPError{Code: 451, EnhancedCode: smtp.EnhancedCode{4, 3, 0}, Message: "Mailnook couldn't store the message"}
 	}
@@ -116,7 +113,6 @@ func (s *session) Reset() {
 }
 
 func (s *session) Logout() error {
-	s.cutoff.Stop()
 	return nil
 }
 
