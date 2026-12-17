@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -29,7 +30,10 @@ type Settings struct {
 	// Open opens the web UI in the browser at start.
 	Open  bool
 	Theme string
-	Icons string
+	// ThemeFile is where the theme picker saves its choice, or "" when
+	// there's no config directory to save it in.
+	ThemeFile string
+	Icons     string
 }
 
 // Start runs Mailnook with the merged settings until ctx is done.
@@ -299,12 +303,22 @@ func (f flags) settings() (Settings, error) {
 		return Settings{}, &usageError{err}
 	}
 
+	// The picker's choice holds until --theme names another.
+	theme, themeFile := f.theme, ""
+	if dir, err := os.UserConfigDir(); err == nil {
+		themeFile = filepath.Join(dir, "mailnook", "theme")
+		if saved := tui.SavedTheme(themeFile); saved != "" && !f.set["theme"] {
+			theme = saved
+		}
+	}
+
 	return Settings{
-		Config: cfg,
-		Plain:  f.noTUI || f.json,
-		JSON:   f.json,
-		Open:   f.open,
-		Theme:  f.theme,
-		Icons:  f.icons,
+		Config:    cfg,
+		Plain:     f.noTUI || f.json,
+		JSON:      f.json,
+		Open:      f.open,
+		Theme:     theme,
+		ThemeFile: themeFile,
+		Icons:     f.icons,
 	}, nil
 }

@@ -191,3 +191,36 @@ func TestCheckPortsReportsOtherListenErrorsAsTheyAre(t *testing.T) {
 		t.Errorf("CheckPorts on a bad host = %v, want an error naming the host and not claiming the port is in use", err)
 	}
 }
+
+func TestThePickedThemeHoldsUntilTheThemeFlagNamesAnother(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "mailnook", "theme")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("nord\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{nil, "nord"}, {[]string{"--theme=auto"}, "auto"}} {
+		var got cli.Settings
+		var out bytes.Buffer
+		code := cli.Run(t.Context(), tc.args, &out, &out, func(_ context.Context, s cli.Settings) error {
+			got = s
+			return nil
+		})
+		if code != 0 || got.Theme != tc.want || got.ThemeFile != file {
+			t.Errorf("args %v: exit %d, theme %q, file %q; want %q saved to %q", tc.args, code, got.Theme, got.ThemeFile, tc.want, file)
+		}
+	}
+}

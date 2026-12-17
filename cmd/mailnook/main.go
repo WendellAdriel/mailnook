@@ -76,7 +76,7 @@ func start(ctx context.Context, settings cli.Settings) error {
 	updater, _ := update.New()
 	restart, shown := show(ctx, settings, tui.Options{
 		Version: version.Current(), Host: cfg.Host, WebURL: webapp.URL(cfg.Host, cfg.Web.Port), Inboxes: cfg.Inboxes,
-		Store: messages, Hub: hub, Stats: counts, Theme: settings.Theme, Icons: settings.Icons,
+		Store: messages, Hub: hub, Stats: counts, Theme: settings.Theme, ThemeFile: settings.ThemeFile, Icons: settings.Icons,
 		Updates: updates(updater, cfg.Storage.Path == ""),
 	})
 	quit()
