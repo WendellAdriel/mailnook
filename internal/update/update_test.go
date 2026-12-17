@@ -182,13 +182,6 @@ func TestARollbackRefusesABackupThatChanged(t *testing.T) {
 	}
 }
 
-func TestHomebrewInstallsPointToBrew(t *testing.T) {
-	u := &update.Updater{Target: "/opt/homebrew/Cellar/mailnook/0.1.0/bin/mailnook"}
-	if _, ok := errors.AsType[*update.HomebrewError](u.CheckWritable()); !ok {
-		t.Errorf("CheckWritable = %v, want a HomebrewError", u.CheckWritable())
-	}
-}
-
 func TestRunInstallsTheRequestedReleaseAndStoresTheChannel(t *testing.T) {
 	g := newGitHub(t, map[string]bool{"v0.1.0": false, "v0.2.0": false, "v0.3.0-rc.1": true},
 		map[string]string{"v0.1.0": "one", "v0.2.0": "two", "v0.3.0-rc.1": "three"})

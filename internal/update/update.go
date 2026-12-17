@@ -280,19 +280,9 @@ func (u *Updater) SetChannel(channel string) error {
 	return os.WriteFile(filepath.Join(u.Dir, "update-channel"), []byte(channel+"\n"), 0o600)
 }
 
-// HomebrewError is a binary Homebrew installed, which brew upgrades.
-type HomebrewError struct{ Path string }
-
-func (e *HomebrewError) Error() string {
-	return "Homebrew installed " + e.Path + ", so update it with: brew upgrade mailnook"
-}
-
-// CheckWritable fails before any download when Homebrew owns the target, or
-// its folder can't take the new binary.
+// CheckWritable fails before any download when the target's folder can't
+// take the new binary.
 func (u *Updater) CheckWritable() error {
-	if strings.Contains(filepath.ToSlash(u.Target), "/Cellar/") {
-		return &HomebrewError{Path: u.Target}
-	}
 	probe, err := os.CreateTemp(filepath.Dir(u.Target), ".mailnook-write-*")
 	if err != nil {
 		return fmt.Errorf("can't write to %s, so the update can't replace Mailnook there: %w", filepath.Dir(u.Target), err)
