@@ -3,7 +3,9 @@ package webapp
 import (
 	"io/fs"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
@@ -13,6 +15,9 @@ import (
 	"github.com/WendellAdriel/mailnook/internal/events"
 	"github.com/WendellAdriel/mailnook/internal/store"
 )
+
+// maxMessageSize caps a message delivered over HTTP, as SMTP caps its own.
+const maxMessageSize = 25 << 20
 
 // server answers the web inbox and the JSON API.
 type server struct {
@@ -38,6 +43,18 @@ func (s *server) webRoutes(route *routing.Router, _ *config.Config) {
 		route.Get("/messages/{message}/source", s.messageSource)
 		route.Get("/messages/{message}/download", s.downloadMessage)
 		route.Get("/messages/{message}/attachments/{attachment}", s.downloadAttachment)
+	})
+}
+
+func (s *server) apiRoutes(route *routing.Router, _ *config.Config) {
+	route.Get("/inboxes", s.listInboxes)
+	route.Prefix("/inboxes/{inbox}").Group(func(route *routing.Router) {
+		route.Get("/messages", s.listMessages)
+		route.Delete("/messages", s.clearMessages)
+		route.Get("/messages/{message}", s.readMessage)
+		route.Delete("/messages/{message}", s.removeMessage)
+		route.Get("/wait", s.waitForMessage)
+		route.Limits(web.Limits{Body: maxMessageSize + 1}).Post("/messages", s.deliverMessage)
 	})
 }
 
@@ -78,4 +95,18 @@ func failure(err error) *web.Response {
 	}
 
 	return web.Fail(err)
+}
+
+// timeout reads a wait's timeout, in seconds or as a duration such as 500ms,
+// from 0 to a minute.
+func timeout(value string, fallback time.Duration) (time.Duration, bool) {
+	if value == "" {
+		return fallback, true
+	}
+	d, err := time.ParseDuration(value)
+	if seconds, numErr := strconv.ParseFloat(value, 64); numErr == nil {
+		d, err = time.Duration(seconds*float64(time.Second)), nil
+	}
+
+	return d, err == nil && d >= 0 && d <= time.Minute
 }

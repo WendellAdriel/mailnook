@@ -93,7 +93,7 @@ func New(options Options) (*laravel.App, error) {
 		ViewFuncs: func(context.Context) template.FuncMap {
 			return template.FuncMap{"fileSize": number.FileSize[int]}
 		},
-		Routes: laravel.Routes{Web: s.webRoutes},
+		Routes: laravel.Routes{Web: s.webRoutes, API: s.apiRoutes},
 		// Laravel opens /api to every origin, which would let any website
 		// you visit read your mail. Mailnook's API is for local tools only.
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
