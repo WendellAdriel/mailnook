@@ -1,0 +1,60 @@
+name: Bug Report
+description: Report something that is not working as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please complete the fields below so the maintainer can reproduce the issue quickly.
+
+  - type: input
+    id: mailnook-version
+    attributes:
+      label: Mailnook Version
+      description: Provide the output of `mailnook --version`.
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating System
+      description: Provide the operating system and version, and how you installed Mailnook.
+      placeholder: macOS 15.0 with the install script, Ubuntu 24.04 with Homebrew, Windows 11
+    validations:
+      required: true
+
+  - type: input
+    id: sender
+    attributes:
+      label: Sending App
+      description: If relevant, the framework or library that sends the mail.
+      placeholder: Laravel 12, Symfony Mailer, Nodemailer
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Provide a clear description of the issue you are facing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps To Reproduce
+      description: Provide detailed steps to reproduce the issue. Your mailnook.yaml and a sample .eml file are helpful when possible.
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Add any other context that might help diagnose the issue.
+    validations:
+      required: false
