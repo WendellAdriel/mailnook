@@ -81,11 +81,3 @@ The documentation lives in `docs/` and is built with [VitePress](https://vitepre
 npm install
 npm run docs:dev
 ```
-
-## Benchmarks
-
-When a change can affect performance, run the benchmarks against Mailpit. The script needs Go on Linux, and redraws the cards in `art/`:
-
-```bash
-./benchmarks/run.sh
-```
