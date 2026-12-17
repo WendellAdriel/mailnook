@@ -216,9 +216,45 @@ func TestAFailedUpdateKeepsTheOfferAndSaysWhy(t *testing.T) {
 	}
 }
 
+func TestUpdatingAsksFirstWhenItWouldClearMailInMemory(t *testing.T) {
+	m, _ := newTestModel(t)
+	installed := 0
+	m.options.Updates = Updates{
+		Install:     func(context.Context) (string, error) { installed++; return "v0.2.0", nil },
+		Restart:     true,
+		ForgetsMail: true,
+	}
+	m = update(t, m, checkedMsg{latest: "v0.2.0"})
+
+	m = press(t, m, "u", "n")
+	if installed != 0 || m.restart {
+		t.Fatal("u installed without asking, or after the answer was no")
+	}
+	m = press(t, m, "u", "y")
+	if installed != 1 || !m.restart {
+		t.Errorf("after u then y: %d installs, restart %v; want 1 and a restart", installed, m.restart)
+	}
+}
+
+func TestQWaitsForAnUpdateInProgress(t *testing.T) {
+	m, _ := newTestModel(t)
+	m.options.Updates.Install = func(context.Context) (string, error) { return "v0.2.0", nil }
+	m = update(t, m, checkedMsg{latest: "v0.2.0"})
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	m = next.(model)
+
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+	if cmd != nil {
+		t.Error("q quit while the update was installing")
+	}
+	if header := next.(model).header(m.theme.palette(m.dark)); !strings.Contains(header, "updating to v0.2.0") {
+		t.Errorf("the header doesn't show the update in progress:\n%s", header)
+	}
+}
+
 func TestReleaseNotesShowAtStartUntilAKeyClosesThem(t *testing.T) {
 	m, _ := newTestModel(t)
-	m = newModel(t.Context(), Options{Version: "v0.2.0", Store: m.options.Store, Updates: Updates{Notes: "Faster inboxes."}}, nil)
+	m = newModel(t.Context(), Options{Version: "v0.2.0", Store: m.options.Store, Updates: Updates{Notes: func() string { return "Faster inboxes." }}}, nil)
 	if !strings.Contains(m.View().Content, "What's new in v0.2.0") {
 		t.Fatal("the notes don't show at start")
 	}

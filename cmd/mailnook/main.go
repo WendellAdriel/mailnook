@@ -77,7 +77,7 @@ func start(ctx context.Context, settings cli.Settings) error {
 	restart, shown := show(ctx, settings, tui.Options{
 		Version: version.Current(), Host: cfg.Host, WebURL: webapp.URL(cfg.Host, cfg.Web.Port), Inboxes: cfg.Inboxes,
 		Store: messages, Hub: hub, Stats: counts, Theme: settings.Theme, Icons: settings.Icons,
-		Updates: updates(updater),
+		Updates: updates(updater, cfg.Storage.Path == ""),
 	})
 	quit()
 	servedErr := <-served
@@ -100,7 +100,7 @@ func start(ctx context.Context, settings cli.Settings) error {
 
 // updates lets the terminal UI offer and install new releases. Without an
 // updater, as on a platform with no releases, it offers none.
-func updates(updater *update.Updater) tui.Updates {
+func updates(updater *update.Updater, inMemory bool) tui.Updates {
 	if updater == nil {
 		return tui.Updates{}
 	}
@@ -110,8 +110,9 @@ func updates(updater *update.Updater) tui.Updates {
 		Check:   func(ctx context.Context) (string, error) { return updater.CheckDaily(ctx, current, time.Now()) },
 		Install: func(ctx context.Context) (string, error) { return updater.Update(ctx, current) },
 		// Windows can't replace a running process, so it starts again by hand.
-		Restart: runtime.GOOS != "windows",
-		Notes:   updater.NewNotes(current),
+		Restart:     runtime.GOOS != "windows",
+		ForgetsMail: inMemory && runtime.GOOS != "windows",
+		Notes:       func() string { return updater.NewNotes(current) },
 	}
 }
 

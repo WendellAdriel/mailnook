@@ -46,9 +46,12 @@ type Updates struct {
 	Install func(ctx context.Context) (string, error)
 	// Restart reports that Run's caller can start the new binary in place.
 	Restart bool
-	// Notes are what changed in the running release, shown once at start
-	// after an update.
-	Notes string
+	// ForgetsMail reports that restarting loses the mail, because it's kept
+	// in memory, so u asks first.
+	ForgetsMail bool
+	// Notes returns what changed in the running release the first time it
+	// runs after an update, and "" otherwise.
+	Notes func() string
 }
 
 // Run draws the terminal UI until the user quits or ctx is done. It reports
@@ -95,14 +98,16 @@ type model struct {
 	filtering    bool
 	filterText   string
 	confirmClear bool
+	// confirmUpdate asks before an update restart loses the mail in memory.
+	confirmUpdate bool
 	// reading is the open message, or nil.
 	reading *store.Message
 	scroll  int
 	// notice is the last error or confirmation, shown in the footer.
 	notice string
 
-	// notes shows the release notes until a key closes them.
-	notes bool
+	// notes are the release notes, shown at start until a key closes them.
+	notes string
 	// latest is a newer release to install with u, or "".
 	latest   string
 	updating bool
@@ -172,7 +177,10 @@ func newModel(ctx context.Context, options Options, received <-chan events.Event
 	m := model{
 		ctx: ctx, options: options, received: received,
 		theme: themeNamed(options.Theme), dark: true, icons: iconsNamed(options.Icons),
-		width: 80, height: 24, now: time.Now(), notes: options.Updates.Notes != "",
+		width: 80, height: 24, now: time.Now(),
+	}
+	if options.Updates.Notes != nil {
+		m.notes = options.Updates.Notes()
 	}
 	for _, each := range options.Inboxes {
 		m.inboxes = append(m.inboxes, inbox{Inbox: each})
@@ -327,7 +335,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updating = false
 		switch {
 		case msg.err != nil:
-			m.notice = "Couldn't update: " + msg.err.Error() + ". Try mailnook update in a terminal."
+			m.notice = "Couldn't update: " + msg.err.Error()
 		case msg.version == "":
 			m.latest, m.notice = "", "Mailnook is up to date."
 		case m.options.Updates.Restart:
@@ -372,8 +380,8 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	switch {
-	case m.help, m.notes:
-		m.help, m.notes = false, false
+	case m.help, m.notes != "":
+		m.help, m.notes = false, ""
 		return m, nil
 	case m.filtering:
 		return m.typeFilter(key)
@@ -384,17 +392,33 @@ func (m model) press(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.notice = "Kept the inbox."
 		return m, nil
+	case m.confirmUpdate:
+		m.confirmUpdate = false
+		if name == "y" {
+			return m.installUpdate()
+		}
+		m.notice = "Kept this version and its mail."
+		return m, nil
 	}
 
 	m.notice = ""
 	switch name {
 	case "q":
+		if m.updating {
+			// Quitting mid-install would leave no word on whether it landed.
+			m.notice = "Wait for the update to finish, or press ctrl+c to stop it."
+			return m, nil
+		}
 		return m, tea.Quit
 	case "?":
 		m.help = true
 	case "w":
 		return m, m.open(m.options.WebURL)
 	case "u":
+		if m.latest != "" && !m.updating && m.options.Updates.ForgetsMail {
+			m.confirmUpdate = true
+			return m, nil
+		}
 		return m.installUpdate()
 	case "tab", "right", "l":
 		m.switchTo((m.tab + 1) % (len(m.inboxes) + 1))

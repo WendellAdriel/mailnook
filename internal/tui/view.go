@@ -28,7 +28,7 @@ func (m model) View() tea.View {
 	switch {
 	case m.help:
 		body = m.helpView(p)
-	case m.notes:
+	case m.notes != "":
 		body = m.notesView(p)
 	case m.tab == 0:
 		body = m.dashboardView(p, height)
@@ -68,7 +68,10 @@ func (m model) title() string {
 
 func (m model) header(p palette) string {
 	brand := fg(coral).Bold(true).Render("mailnook") + " " + fg(p.muted).Render(m.options.Version)
-	if m.latest != "" && !m.updating {
+	switch {
+	case m.updating:
+		brand += "  " + fg(lime).Render(m.icons.update+" updating to "+m.latest+"…")
+	case m.latest != "":
 		brand += "  " + fg(lime).Render(m.icons.update+" "+m.latest+" is out, press u to update")
 	}
 	web := fg(p.muted).Render(m.options.WebURL)
@@ -107,6 +110,8 @@ func (m model) footer(p palette) string {
 		text = fg(p.accent).Render("/") + m.filterText + fg(p.accent).Render("▏") + fg(p.muted).Render("  enter search · esc cancel")
 	case m.confirmClear:
 		text = fg(p.danger).Render(fmt.Sprintf("Delete every message in %s? y to confirm, any other key to keep them.", m.inboxes[m.tab-1].Name))
+	case m.confirmUpdate:
+		text = fg(p.danger).Render("Mail is kept in memory, so restarting to update clears it. y to update, any other key to wait.")
 	case m.notice != "":
 		text = fg(p.warning).Render(m.notice)
 	case m.tab == 0:
@@ -362,7 +367,7 @@ func (m model) notesView(p palette) string {
 	width := max(m.width-4, 10)
 	rows := []string{
 		fg(p.ink).Bold(true).Render("What's new in " + m.options.Version), "",
-		ansi.Wrap(strings.TrimSpace(m.options.Updates.Notes), width, " "), "",
+		ansi.Wrap(strings.TrimSpace(m.notes), width, " "), "",
 		fg(p.muted).Render("Press any key to close."),
 	}
 
