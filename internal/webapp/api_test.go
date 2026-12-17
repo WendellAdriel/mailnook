@@ -26,6 +26,41 @@ func TestTheAPIIsClosedToOtherWebsites(t *testing.T) {
 	}
 }
 
+func TestOtherWebsitesCantEraseMail(t *testing.T) {
+	app, messages := newApp(t)
+	id := save(t, messages, "Shop", "From: a@example.com\r\nSubject: Keep me\r\n\r\nHi\r\n")
+
+	// What a form on another site can send without asking first.
+	for _, path := range []string{"/api/inboxes/shop/messages?_method=DELETE", "/inboxes/shop/clear", "/inboxes/shop/messages/1/delete"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://127.0.0.1:9025"+path, strings.NewReader("x=1"))
+		if res := do(t, app, req, "Content-Type", "application/x-www-form-urlencoded"); res.Code < 400 {
+			t.Errorf("a cross-site POST %s = %d, want it refused", path, res.Code)
+		}
+	}
+	if _, err := messages.Get(t.Context(), "Shop", id); err != nil {
+		t.Errorf("the message is gone: %v", err)
+	}
+}
+
+func TestOnlyLocalHostNamesReachTheInbox(t *testing.T) {
+	app, _ := newApp(t)
+
+	for host, want := range map[string]int{
+		"127.0.0.1:9025":        http.StatusOK,
+		"[::1]:9025":            http.StatusOK,
+		"localhost:9025":        http.StatusOK,
+		"mail.localhost:9025":   http.StatusOK,
+		"evil.example:9025":     http.StatusMisdirectedRequest,
+		"localhost.evil:9025":   http.StatusMisdirectedRequest,
+		"127.0.0.1.nip.io:9025": http.StatusMisdirectedRequest,
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+host+"/api/inboxes", nil)
+		if res := do(t, app, req); res.Code != want {
+			t.Errorf("GET /api/inboxes for host %s = %d, want %d", host, res.Code, want)
+		}
+	}
+}
+
 func TestWaitAnswersWithTheMessageThatArrivesForIt(t *testing.T) {
 	app, messages := newApp(t)
 	save(t, messages, "Shop", "From: a@example.com\r\nTo: ana@example.com\r\nSubject: Welcome Ana\r\n\r\nHi\r\n")

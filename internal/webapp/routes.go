@@ -36,9 +36,9 @@ func (s *server) webRoutes(route *routing.Router, _ *config.Config) {
 	route.Get("/live", s.live)
 	route.Prefix("/inboxes/{inbox}").Group(func(route *routing.Router) {
 		route.Get("/", s.showInbox)
-		route.Delete("/messages", s.clearInbox)
+		route.Post("/clear", s.clearInbox)
 		route.Get("/messages/{message}", s.showMessage)
-		route.Delete("/messages/{message}", s.deleteMessage)
+		route.Post("/messages/{message}/delete", s.deleteMessage)
 		route.Get("/messages/{message}/html", s.messageHTML)
 		route.Get("/messages/{message}/source", s.messageSource)
 		route.Get("/messages/{message}/download", s.downloadMessage)

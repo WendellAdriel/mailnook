@@ -19,6 +19,7 @@ import (
 	"go.laravel.com/crypt"
 	"go.laravel.com/middleware"
 	"go.laravel.com/number"
+	"go.laravel.com/web"
 
 	settings "github.com/WendellAdriel/mailnook/internal/config"
 	"github.com/WendellAdriel/mailnook/internal/events"
@@ -37,9 +38,11 @@ type Options struct {
 	// the URL the application trusts as its own.
 	Host string
 	Port int
-	// Inboxes are the inboxes the UI shows, in order.
+	// Inboxes are the inboxes the UI shows, in order. There must be at
+	// least one.
 	Inboxes []settings.Inbox
-	// Store holds the messages. Closing the application closes it.
+	// Store holds the messages and is required. Closing the application
+	// closes it.
 	Store *store.Store
 	// Hub streams new mail and deletions to open browsers.
 	Hub *events.Hub
@@ -94,10 +97,14 @@ func New(options Options) (*laravel.App, error) {
 			return template.FuncMap{"fileSize": number.FileSize[int]}
 		},
 		Routes: laravel.Routes{Web: s.webRoutes, API: s.apiRoutes},
-		// Laravel opens /api to every origin, which would let any website
-		// you visit read your mail. Mailnook's API is for local tools only.
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
-			m.Remove(middleware.HandleCORS{})
+			// Laravel opens /api to every origin and lets a plain form post
+			// stand in for DELETE, either of which would let any website you
+			// visit read or erase your mail.
+			m.Remove(middleware.HandleCORS{}, middleware.SpoofMethods{})
+			if loopback(options.Host) {
+				m.Global.Prepend(web.MiddlewareFunc(localHostsOnly))
+			}
 		},
 	})
 	if err != nil {
